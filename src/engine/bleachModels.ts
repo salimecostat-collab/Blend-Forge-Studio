@@ -1061,7 +1061,7 @@ export function buildWoodenBridge(): THREE.Group {
 }
 
 export function buildSkyDome(): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(1320, 32, 20);
+  const geo = new THREE.SphereGeometry(1320, 40, 24);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -1071,6 +1071,7 @@ export function buildSkyDome(): THREE.Mesh {
       horizonColor: { value: new THREE.Color('#fde2b8') },
       sunDir: { value: new THREE.Vector3(210, 175, -240).normalize() },
       sunGlowColor: { value: new THREE.Color('#fff5d6') },
+      uTime: { value: 0 },
     },
     vertexShader: `
       varying vec3 vWorldPos;
@@ -1086,15 +1087,64 @@ export function buildSkyDome(): THREE.Mesh {
       uniform vec3 horizonColor;
       uniform vec3 sunDir;
       uniform vec3 sunGlowColor;
+      uniform float uTime;
       varying vec3 vWorldPos;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i + vec2(0.0, 0.0)), hash21(i + vec2(1.0, 0.0)), u.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * vnoise(p);
+          p *= 2.07;
+          a *= 0.5;
+        }
+        return v;
+      }
+
       void main() {
         vec3 d = normalize(vWorldPos);
         float h = clamp(d.y, 0.0, 1.0);
-        vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.28, h));
-        col = mix(col, topColor, smoothstep(0.26, 0.88, h));
+        vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.25, h));
+        col = mix(col, topColor, smoothstep(0.22, 0.88, h));
+
+        // Realistic Mie & Rayleigh sun scattering
         float sunAmt = max(dot(d, sunDir), 0.0);
-        col += sunGlowColor * pow(sunAmt, 12.0) * 0.44;
-        col += sunGlowColor * pow(sunAmt, 110.0) * 0.78;
+        col += sunGlowColor * pow(sunAmt, 4.0) * 0.20;
+        col += sunGlowColor * pow(sunAmt, 14.0) * 0.42;
+        col += sunGlowColor * pow(sunAmt, 140.0) * 0.92;
+
+        // Soft drifting procedural high-altitude clouds
+        if (d.y > 0.04) {
+          vec2 skyUv = (d.xz / (d.y + 0.16)) * 1.45 + vec2(uTime * 0.012, uTime * 0.005);
+          float c = fbm(skyUv);
+          float c2 = fbm(skyUv * 2.1 - vec2(uTime * 0.008, 0.0));
+          float cloudMask = smoothstep(0.50, 0.80, c * 0.72 + c2 * 0.34);
+          cloudMask *= smoothstep(0.04, 0.24, d.y) * smoothstep(0.96, 0.55, d.y);
+          vec3 cloudCol = mix(midColor * 1.12, vec3(0.99, 0.97, 0.95) + sunGlowColor * 0.22, 0.68 + pow(sunAmt, 6.0) * 0.3);
+          col = mix(col, cloudCol, cloudMask * 0.58);
+        }
+
+        // Gentle atmospheric horizon haze band
+        float haze = exp(-abs(d.y) * 9.0);
+        col = mix(col, horizonColor, haze * 0.38);
+
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -1104,20 +1154,25 @@ export function buildSkyDome(): THREE.Mesh {
 
 export function buildCloudCluster(): THREE.Group {
   const g = new THREE.Group();
-  const mat = new THREE.MeshBasicMaterial({
-    color: '#ffffff',
+  const mat = new THREE.MeshStandardMaterial({
+    color: '#f8fafc',
+    emissive: '#e2e8f0',
+    emissiveIntensity: 0.28,
+    roughness: 0.95,
+    metalness: 0.0,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.82,
     fog: false,
   });
   const puffs: [number, number, number, number][] = [
-    [0, 0, 0, 11.2],
-    [-11.5, -2.0, 2.2, 8.2],
-    [12.2, -1.6, -1.5, 9.0],
-    [4.4, 3.8, 0.9, 7.6],
+    [0, 0, 0, 11.4],
+    [-11.8, -2.0, 2.2, 8.4],
+    [12.4, -1.6, -1.5, 9.2],
+    [4.6, 3.9, 0.9, 7.8],
+    [-4.8, 2.4, -2.8, 6.8],
   ];
   for (const [x, y, z, r] of puffs) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), mat);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat);
     m.scale.set(1.45, 0.56, 1.0);
     m.position.set(x, y, z);
     g.add(m);

@@ -6,6 +6,7 @@ import {
   Flame,
   Gamepad2,
   Globe,
+  Heart,
   Keyboard,
   Music,
   Play,
@@ -252,6 +253,10 @@ const INITIAL_HUD: BleachHudSnapshot = {
   inCombat: false,
   damageFlash: 0,
   speedFlash: 0,
+  slowMoActive: false,
+  slowMoIntensity: 0,
+  slowMoLabel: null,
+  storyCard: null,
   gamepadConnected: false,
   gamepadName: null,
   showIdleHint: false,
@@ -356,6 +361,108 @@ export function Bleach3DStudio() {
             }`,
           }}
         />
+      )}
+
+      {/* Dramatic Sword Slow-Motion Cinema Overlay (Speedlines + Letterbox + Callout) */}
+      {hud.slowMoActive && hud.phase === 'PLAYING' && (
+        <div className="absolute inset-0 pointer-events-none z-20 overflow-hidden">
+          {/* Subtle high-contrast golden/crimson edge glow */}
+          <div
+            className="absolute inset-0"
+            style={{
+              opacity: hud.slowMoIntensity,
+              boxShadow: `inset 0 0 130px 36px ${
+                hud.bankaiActive ? 'rgba(220, 38, 38, 0.36)' : 'rgba(250, 204, 21, 0.28)'
+              }`,
+            }}
+          />
+          {/* Radial anime sword speedlines */}
+          <svg
+            viewBox="0 0 1000 600"
+            preserveAspectRatio="none"
+            className="w-full h-full opacity-45"
+            style={{ opacity: hud.slowMoIntensity * 0.45 }}
+          >
+            <g stroke={hud.bankaiActive ? '#fca5a5' : '#fef08a'} strokeWidth="2.2" strokeLinecap="round">
+              {Array.from({ length: 28 }).map((_, i) => {
+                const ang = (i / 28) * Math.PI * 2;
+                const x1 = 500 + Math.cos(ang) * 310;
+                const y1 = 300 + Math.sin(ang) * 190;
+                const x2 = 500 + Math.cos(ang) * 640;
+                const y2 = 300 + Math.sin(ang) * 420;
+                return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} strokeOpacity={i % 2 === 0 ? 0.72 : 0.35} />;
+              })}
+            </g>
+          </svg>
+          {/* Slim top & bottom cinematic letterbox bars */}
+          <div
+            className="absolute top-0 inset-x-0 bg-black/85 transition-all duration-150"
+            style={{ height: `${Math.round(hud.slowMoIntensity * 30)}px` }}
+          />
+          <div
+            className="absolute bottom-0 inset-x-0 bg-black/85 transition-all duration-150"
+            style={{ height: `${Math.round(hud.slowMoIntensity * 30)}px` }}
+          />
+          {hud.slowMoLabel && (
+            <div className="absolute top-10 inset-x-0 flex justify-center">
+              <div className="px-4 py-1 bg-slate-950/88 border border-amber-300/75 rounded text-[11px] font-black tracking-[0.24em] uppercase text-amber-200 shadow-2xl">
+                {hud.slowMoLabel}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Emotional Hostage Story Dialogue Card (Plea & Rescue Reunion) */}
+      {hud.storyCard && hud.phase === 'PLAYING' && (
+        <div className="absolute bottom-28 inset-x-0 flex justify-center pointer-events-none z-20 px-4">
+          <div
+            className="w-[min(560px,88vw)] bg-slate-950/94 rounded-xl px-4 py-3 shadow-2xl border"
+            style={{
+              borderColor: hud.storyCard.mood === 'rescue' ? hud.storyCard.color : '#fbbf24',
+              boxShadow: `0 12px 36px rgba(0,0,0,0.65), 0 0 28px ${
+                hud.storyCard.mood === 'rescue' ? `${hud.storyCard.color}33` : 'rgba(251,191,36,0.22)'
+              }`,
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div
+                  className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: `${hud.storyCard.color}28`,
+                    border: `1.5px solid ${hud.storyCard.color}`,
+                  }}
+                >
+                  <Heart
+                    className="w-3.5 h-3.5"
+                    style={{ color: hud.storyCard.mood === 'rescue' ? hud.storyCard.color : '#fbbf24' }}
+                    fill={hud.storyCard.mood === 'rescue' ? hud.storyCard.color : 'none'}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-extrabold text-white truncate">
+                    {hud.storyCard.name}
+                  </div>
+                  <div className="text-[10px] font-semibold tracking-wide uppercase text-amber-300/90 truncate">
+                    {hud.storyCard.role}
+                  </div>
+                </div>
+              </div>
+              <div className="text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-slate-900 border border-slate-700/80 text-slate-200 shrink-0">
+                Bonds {hud.storyCard.rescuedCount}/{hud.storyCard.totalFriends}
+              </div>
+            </div>
+            <p className="mt-2 text-[12px] leading-relaxed italic text-slate-100">
+              “{hud.storyCard.quote}”
+            </p>
+            {hud.storyCard.reply && (
+              <div className="mt-1.5 text-[10.5px] font-medium text-sky-300/95">
+                {hud.storyCard.reply}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Top-Left HUD */}

@@ -126,6 +126,20 @@ export interface FriendSpec {
   accentColor: string;
   beaconColor: string;
   quote: string;
+  pleaQuote: string;
+  rescuedReply: string;
+  bondTitle: string;
+}
+
+export interface BleachStoryCard {
+  name: string;
+  role: string;
+  quote: string;
+  reply?: string;
+  mood: 'plea' | 'rescue';
+  color: string;
+  rescuedCount: number;
+  totalFriends: number;
 }
 
 export interface BleachMinimapEntity {
@@ -193,6 +207,10 @@ export interface BleachHudSnapshot {
   inCombat: boolean;
   damageFlash: number; // 0..1
   speedFlash: number; // 0..1
+  slowMoActive: boolean;
+  slowMoIntensity: number; // 0..1
+  slowMoLabel: string | null;
+  storyCard: BleachStoryCard | null;
   gamepadConnected: boolean;
   gamepadName: string | null;
   showIdleHint: boolean;

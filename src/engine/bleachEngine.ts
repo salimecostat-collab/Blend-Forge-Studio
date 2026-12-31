@@ -6,6 +6,7 @@ import {
   BleachHudSnapshot,
   BleachInputState,
   BleachMinimapEntity,
+  BleachStoryCard,
   FriendId,
   HollowKind,
 } from '../types/bleach';
@@ -290,6 +291,7 @@ export class BleachWorldController {
   private hemiLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
   private rimLight!: THREE.DirectionalLight;
+  private bounceLight!: THREE.DirectionalLight;
   private sunDisc!: THREE.Mesh;
   private skyDomeMat: THREE.ShaderMaterial | null = null;
   private fogRef: THREE.FogExp2 | null = null;
@@ -301,6 +303,7 @@ export class BleachWorldController {
   private shadowTex!: THREE.CanvasTexture;
   private glowTex!: THREE.CanvasTexture;
   private weatherPoints: THREE.Points | null = null;
+  private dustPoints: THREE.Points | null = null;
   private grassMesh: THREE.InstancedMesh | null = null;
   private citadelLight: THREE.PointLight | null = null;
   private sharedDisposables: { dispose: () => void }[] = [];
@@ -344,6 +347,11 @@ export class BleachWorldController {
   private counterBuff = false;
   private perfectDodges = 0;
   private slowMoTimer = 0;
+  private slowMoTotal = 0;
+  private slowMoScale = 0.28;
+  private slowMoCooldown = 0;
+  private slowMoLabel: string | null = null;
+  private slowMoWasActive = false;
   private idleSec = 0;
   private score = 0;
   private hollowsDefeated = 0;
@@ -391,6 +399,9 @@ export class BleachWorldController {
   private toastText: string | null = null;
   private toastSub: string | null = null;
   private toastTimer = 0;
+  private storyCard: BleachStoryCard | null = null;
+  private storyTimer = 0;
+  private pleaShownIds = new Set<FriendId>();
 
   private prevJump = false;
   private prevAttack = false;
@@ -439,7 +450,7 @@ export class BleachWorldController {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 1.16;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -513,40 +524,68 @@ export class BleachWorldController {
   }
 
   private setupLighting() {
-    this.hemiLight = new THREE.HemisphereLight('#d4ecff', '#4b6335', 0.96);
+    this.hemiLight = new THREE.HemisphereLight('#dff1ff', '#52683a', 1.02);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#fff2cc', 2.25);
+    this.sunLight = new THREE.DirectionalLight('#fff3d1', 2.45);
     this.sunLight.position.set(85, 115, 55);
     this.sunLight.castShadow = !this.isSoftwareGl;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 360;
+    this.sunLight.shadow.radius = 2.6;
     // Tight follow-player shadow frustum = ultra crisp shadows anywhere in the 10× world!
     const d = 76;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.035;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.032;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    this.rimLight = new THREE.DirectionalLight('#7dd3fc', 0.72);
+    this.rimLight = new THREE.DirectionalLight('#8cd7ff', 0.88);
     this.rimLight.position.set(-70, 52, -90);
     this.scene.add(this.rimLight);
+
+    // Subtle warm ground-bounce fill for realistic multi-bounce outdoor shading
+    this.bounceLight = new THREE.DirectionalLight('#f8d5a8', 0.36);
+    this.bounceLight.position.set(25, -40, 30);
+    this.scene.add(this.bounceLight);
 
     const skyDome = buildSkyDome();
     this.skyDomeMat = skyDome.material as THREE.ShaderMaterial;
     this.scene.add(skyDome);
 
     this.sunDisc = new THREE.Mesh(
-      new THREE.SphereGeometry(32, 18, 18),
+      new THREE.SphereGeometry(34, 22, 22),
       new THREE.MeshBasicMaterial({ color: '#fffbe0', fog: false }),
     );
     this.sunDisc.position.set(520, 440, -680);
     this.scene.add(this.sunDisc);
+
+    // Floating sunlit ambient motes around the hero for atmospheric depth
+    const dustCount = 160;
+    const dustPos = new Float32Array(dustCount * 3);
+    for (let i = 0; i < dustCount; i++) {
+      dustPos[i * 3] = (Math.random() - 0.5) * 68;
+      dustPos[i * 3 + 1] = Math.random() * 14;
+      dustPos[i * 3 + 2] = (Math.random() - 0.5) * 68;
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+    const dustMat = new THREE.PointsMaterial({
+      color: '#fff5d1',
+      size: 0.38,
+      transparent: true,
+      opacity: 0.48,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.dustPoints = new THREE.Points(dustGeo, dustMat);
+    this.scene.add(this.dustPoints);
+    this.sharedDisposables.push(dustGeo, dustMat);
   }
 
   private clearGroup(grp: THREE.Group, disposables: { dispose: () => void }[]) {
@@ -643,9 +682,10 @@ export class BleachWorldController {
       vertexColors: true,
       map: this.grainTex,
       bumpMap: this.bumpTex,
-      bumpScale: 0.35,
-      roughness: 0.92,
-      metalness: w.id === 'digital_core' ? 0.25 : 0.03,
+      bumpScale: 0.56,
+      roughness: 0.88,
+      metalness: w.id === 'digital_core' ? 0.25 : 0.04,
+      envMapIntensity: 0.72,
     });
     const terrain = new THREE.Mesh(terrainGeo, terrainMat);
     terrain.receiveShadow = true;
@@ -1028,12 +1068,12 @@ export class BleachWorldController {
 
       const squad: HollowKind[] =
         spec.id === 'renji'
-          ? ['boss', 'brute', 'cero', 'adjuchas', 'adjuchas']
+          ? ['boss', 'brute', 'brute', 'cero', 'cero', 'adjuchas', 'adjuchas']
           : spec.id === 'chad'
-            ? ['brute', 'cero', 'adjuchas']
+            ? ['brute', 'brute', 'cero', 'adjuchas', 'adjuchas']
             : spec.id === 'uryu'
-              ? ['cero', 'brute', 'adjuchas']
-              : ['adjuchas', 'cero', 'adjuchas'];
+              ? ['cero', 'cero', 'brute', 'adjuchas', 'adjuchas']
+              : ['brute', 'cero', 'adjuchas', 'adjuchas', 'adjuchas'];
 
       for (let i = 0; i < squad.length; i++) {
         const kind = squad[i];
@@ -1090,7 +1130,7 @@ export class BleachWorldController {
       }
     }
 
-    // Roaming valley vanguard right ahead of spawn for immediate crossover action!
+    // Expanded roaming villain patrols across crossroads, shrines & outer wilds!
     const scouts: [number, number, HollowKind][] = [
       [18, -28, 'adjuchas'],
       [-18, -30, 'adjuchas'],
@@ -1098,6 +1138,16 @@ export class BleachWorldController {
       [-24, -98, 'cero'],
       [42, -16, 'adjuchas'],
       [-48, -14, 'cero'],
+      [62, -62, 'brute'],
+      [-64, -56, 'adjuchas'],
+      [88, 22, 'adjuchas'],
+      [-92, 24, 'brute'],
+      [128, -42, 'cero'],
+      [-128, -36, 'cero'],
+      [115, 118, 'brute'],
+      [-115, 128, 'adjuchas'],
+      [0, -155, 'brute'],
+      [34, 96, 'adjuchas'],
     ];
     for (const [sx, sz, kind] of scouts) {
       const sy = terrainHeightAt(sx, sz);
@@ -1210,6 +1260,14 @@ export class BleachWorldController {
     this.counterBuff = false;
     this.damageFlash = 0;
     this.speedFlash = 0;
+    this.slowMoTimer = 0;
+    this.slowMoTotal = 0;
+    this.slowMoCooldown = 0;
+    this.slowMoLabel = null;
+    this.slowMoWasActive = false;
+    this.storyCard = null;
+    this.storyTimer = 0;
+    this.pleaShownIds.clear();
     this.inCombat = false;
     this.lastComboRank = 0;
     this.isLocked = false;
@@ -1272,16 +1330,63 @@ export class BleachWorldController {
     this.speedFlash = 0.95;
     this.targetFov = 70;
     bleachAudio.play('bankai');
+    this.triggerSwordSlowMo(0.85, 0.24, 'BANKAI · TENSA ZANGETSU', this.playerX, this.playerY + 1.5, this.playerZ, '#ef4444', true);
     this.spawnGroundRing(this.playerX, this.playerY, this.playerZ, '#ef4444', 14.5, 0.85);
     this.spawnGroundRing(this.playerX, this.playerY, this.playerZ, '#facc15', 10.2, 0.58);
     this.spawnBurst(this.playerX, this.playerY + 1.5, this.playerZ, '#ef4444', 36, 15.0);
     this.showToast('BANKAI: Tensa Zangetsu!', 'Blazing crimson power & speed unleashed!');
   }
 
+  private triggerSwordSlowMo(
+    duration: number,
+    scale: number,
+    label: string,
+    x: number,
+    y: number,
+    z: number,
+    color: string,
+    force = false,
+  ) {
+    if (!force && this.slowMoCooldown > 0) return;
+    this.slowMoTimer = duration;
+    this.slowMoTotal = duration;
+    this.slowMoScale = scale;
+    this.slowMoCooldown = force ? 2.4 : 4.2;
+    this.slowMoLabel = label;
+    this.slowMoWasActive = true;
+    this.speedFlash = Math.max(this.speedFlash, 0.92);
+    this.camShake = Math.max(this.camShake, 0.48);
+    this.targetFov = 50;
+    bleachAudio.play('slowMoBlade');
+
+    // Dramatic angled steel-slash shockwave rings at the sword impact point
+    for (let i = 0; i < 2; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: i === 0 ? '#ffffff' : color,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(this.ringGeo, mat);
+      ring.position.set(x, y, z);
+      ring.rotation.set(i === 0 ? 0.55 : -0.42, this.playerYaw + (i === 0 ? 0.35 : -0.65), 0.72);
+      this.entityGroup.add(ring);
+      this.groundRings.push({ mesh: ring, life: duration * 0.95, maxLife: duration * 0.95, maxScale: i === 0 ? 6.8 : 9.2 });
+    }
+    this.spawnBurst(x, y, z, color, 20, 12.5);
+  }
+
   private showToast(text: string, sub: string) {
     this.toastText = text;
     this.toastSub = sub;
     this.toastTimer = 3.4;
+  }
+
+  private showStoryCard(card: BleachStoryCard, duration = 6.2) {
+    this.storyCard = card;
+    this.storyTimer = duration;
   }
 
   private spawnBurst(x: number, y: number, z: number, color: string, count: number, speed = 8) {
@@ -1467,7 +1572,7 @@ export class BleachWorldController {
     if (dodged) {
       this.perfectDodges += 1;
       this.counterBuff = true;
-      this.slowMoTimer = 0.48;
+      this.triggerSwordSlowMo(0.72, 0.24, 'SHUNPO COUNTER', this.playerX, this.playerY + 1.4, this.playerZ, '#facc15', true);
       this.reiatsu = Math.min(this.maxReiatsu, this.reiatsu + 35);
       this.bankaiCharge = Math.min(100, this.bankaiCharge + 24);
       this.score += 300;
@@ -1623,6 +1728,7 @@ export class BleachWorldController {
       this.bankaiCharge = Math.min(100, this.bankaiCharge + 45);
       this.spawnBurst(npc.x, npc.y + 2.0, npc.z, this.currentWorld.hero.accentColor, 34, 13);
       this.spawnGroundRing(npc.x, npc.y, npc.z, this.currentWorld.hero.accentColor, 12, 0.8);
+      this.triggerSwordSlowMo(1.05, 0.2, 'RIVAL CLASH · FINISHER', npc.x, npc.y + 1.9, npc.z, this.currentWorld.hero.accentColor, true);
       bleachAudio.play('rescue');
       this.showToast(
         `Rival Defeated: ${this.currentWorld.hero.name}!`,
@@ -1698,9 +1804,21 @@ export class BleachWorldController {
       }
       this.hollowsDefeated += 1;
       this.score += h.isBoss ? 1800 : h.kind === 'brute' ? 550 : 350;
-      this.spawnBurst(h.x, h.y + 2.0, h.z, h.isBoss ? '#ef4444' : this.currentWorld.villains.accentColor, 24, 12);
-      this.spawnGroundRing(h.x, h.y, h.z, h.isBoss ? '#ef4444' : '#f97316', h.isBoss ? 10 : 4.8, 0.55);
+      this.spawnBurst(h.x, h.y + 2.0, h.z, h.isBoss ? '#ef4444' : this.currentWorld.villains.accentColor, 28, 12.5);
+      this.spawnGroundRing(h.x, h.y, h.z, h.isBoss ? '#ef4444' : '#f97316', h.isBoss ? 12 : 5.4, 0.58);
       bleachAudio.play('hollowDefeat');
+      if (fromPlayer && (h.isBoss || (this.attackCombo === 3 && h.kind === 'brute') || Math.random() < 0.34)) {
+        this.triggerSwordSlowMo(
+          h.isBoss ? 1.15 : 0.62,
+          h.isBoss ? 0.19 : 0.28,
+          h.isBoss ? 'BOSS EXECUTED · ZANGETSU' : 'FINISHING SLASH',
+          h.x,
+          h.y + 1.8,
+          h.z,
+          this.bankaiActive ? '#ef4444' : '#38bdf8',
+          h.isBoss,
+        );
+      }
       if (h.kind === 'brute' || h.isBoss) {
         this.addSoulOrb(h.x, h.z, 2000 + h.id);
       }
@@ -1748,10 +1866,31 @@ export class BleachWorldController {
     this.reiatsu = this.maxReiatsu;
 
     const spec = FRIEND_SPECS.find((s) => s.id === f.id)!;
-    this.spawnBurst(f.x, f.y + 2.0, f.z, spec.accentColor, 34, 12);
-    this.spawnGroundRing(f.x, f.y, f.z, spec.accentColor, 11.0, 0.8);
+    const rescuedCount = this.friends.filter((fr) => fr.rescued).length;
+    this.spawnBurst(f.x, f.y + 2.0, f.z, spec.accentColor, 40, 13.5);
+    this.spawnBurst(f.x, f.y + 2.4, f.z, '#fef08a', 18, 9.0);
+    this.spawnGroundRing(f.x, f.y, f.z, spec.accentColor, 13.0, 0.95);
+    this.spawnGroundRing(f.x, f.y + 0.3, f.z, '#fef08a', 9.0, 0.72);
     bleachAudio.play('rescue');
-    this.showToast(`${spec.name} Rescued!`, spec.quote);
+    bleachAudio.play('emotionalSwell');
+    this.triggerSwordSlowMo(0.68, 0.36, 'SOUL FREED · BOND RESTORED', f.x, f.y + 2.1, f.z, spec.accentColor, true);
+    this.showStoryCard(
+      {
+        name: spec.name,
+        role: spec.bondTitle,
+        quote: spec.rescuedReply,
+        reply:
+          rescuedCount === this.friends.length
+            ? 'All five souls stand together once more. The chains of despair are shattered forever!'
+            : `${rescuedCount} of ${this.friends.length} friends saved — keep going, they are waiting for you.`,
+        mood: 'rescue',
+        color: spec.accentColor,
+        rescuedCount,
+        totalFriends: this.friends.length,
+      },
+      7.4,
+    );
+    this.showToast(`${spec.name} Rescued! (${rescuedCount}/${this.friends.length})`, spec.quote);
     this.checkWorldCleared();
     this.emitHud();
   }
@@ -2000,6 +2139,17 @@ export class BleachWorldController {
         ) {
           this.attackHitIds.add(-999);
           this.damageRival(this.attackCombo === 3 ? 52 : 34, true);
+          if (this.attackCombo === 3 && this.crossoverNpc.alive && Math.random() < 0.45) {
+            this.triggerSwordSlowMo(
+              0.52,
+              0.28,
+              'CLASH SLASH · SLOW-MO',
+              this.crossoverNpc.x,
+              this.crossoverNpc.y + 1.8,
+              this.crossoverNpc.z,
+              this.currentWorld.hero.energyColor,
+            );
+          }
         }
 
         for (const hl of this.hollows) {
@@ -2007,6 +2157,17 @@ export class BleachWorldController {
           if (Math.hypot(hl.x - bladeX, hl.z - bladeZ) < (hl.isBoss ? 6.0 : 4.6)) {
             this.attackHitIds.add(hl.id);
             this.damageHollow(hl, this.attackCombo === 3 ? 50 : 32, true);
+            if (this.attackCombo === 3 && hl.alive && Math.random() < 0.28) {
+              this.triggerSwordSlowMo(
+                0.48,
+                0.29,
+                'ZANGETSU · CRITICAL SLASH',
+                hl.x,
+                hl.y + 1.7,
+                hl.z,
+                this.bankaiActive ? '#ef4444' : '#38bdf8',
+              );
+            }
           }
         }
         for (const fr of this.friends) {
@@ -2296,11 +2457,17 @@ export class BleachWorldController {
   }
 
   private stepSimulation(rawDt: number) {
-    // Slow-motion hit juice during Shunpo Counter!
+    // Dramatic Sword Slow-Motion time dilation!
+    this.slowMoCooldown = Math.max(0, this.slowMoCooldown - rawDt);
     let timeScale = 1.0;
     if (this.slowMoTimer > 0) {
       this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
-      timeScale = 0.38;
+      const frac = this.slowMoTotal > 0 ? this.slowMoTimer / this.slowMoTotal : 0;
+      timeScale = THREE.MathUtils.lerp(1.0, this.slowMoScale, Math.sin(Math.min(1, frac * 1.4) * Math.PI * 0.5));
+    } else if (this.slowMoWasActive) {
+      this.slowMoWasActive = false;
+      this.slowMoLabel = null;
+      bleachAudio.play('slowMoRelease');
     }
     const dt = rawDt * timeScale;
     this.elapsed += dt;
@@ -2311,6 +2478,12 @@ export class BleachWorldController {
       if (this.toastTimer <= 0) {
         this.toastText = null;
         this.toastSub = null;
+      }
+    }
+    if (this.storyTimer > 0) {
+      this.storyTimer -= rawDt;
+      if (this.storyTimer <= 0) {
+        this.storyCard = null;
       }
     }
 
@@ -2350,6 +2523,16 @@ export class BleachWorldController {
       this.weatherPoints.geometry.attributes.position.needsUpdate = true;
     }
 
+    // Animate procedural drifting cirrus clouds in the realistic sky dome
+    if (this.skyDomeMat?.uniforms.uTime) {
+      this.skyDomeMat.uniforms.uTime.value = this.elapsed;
+    }
+    // Gentle sunlit golden dust motes around the player
+    if (this.dustPoints) {
+      this.dustPoints.position.set(this.playerX, this.playerY, this.playerZ);
+      this.dustPoints.rotation.y += dt * 0.035;
+    }
+
     // Dynamic Bankai atmospheric fog & sky tint
     if (this.skyDomeMat && this.fogRef) {
       const w = this.currentWorld;
@@ -2367,12 +2550,35 @@ export class BleachWorldController {
       );
     }
 
-    // Spin friend spiritual cages, rune crystals & soul orbs
+    // Spin friend spiritual cages, trigger heartfelt plea when approaching trapped friends
     for (const f of this.friends) {
       if (!f.rescued) {
         f.cage.rings[0].rotation.z += dt * 1.25;
         f.cage.rings[1].rotation.z -= dt * 1.55;
         f.cage.shield.rotation.y += dt * 0.45;
+        if (
+          this.phase === 'PLAYING' &&
+          !this.pleaShownIds.has(f.id) &&
+          Math.hypot(f.x - this.playerX, f.z - this.playerZ) < 48
+        ) {
+          this.pleaShownIds.add(f.id);
+          const spec = FRIEND_SPECS.find((s) => s.id === f.id)!;
+          const rescuedCount = this.friends.filter((fr) => fr.rescued).length;
+          this.showStoryCard(
+            {
+              name: spec.name,
+              role: `Captive · ${spec.regionName}`,
+              quote: spec.pleaQuote,
+              reply: 'Defeat the guards & break the spiritual cage to free them!',
+              mood: 'plea',
+              color: spec.beaconColor,
+              rescuedCount,
+              totalFriends: this.friends.length,
+            },
+            6.5,
+          );
+          bleachAudio.play('bellGong');
+        }
       } else {
         f.mesh.position.y = f.y + 0.5 + Math.sin(this.elapsed * 3.2) * 0.1;
       }
@@ -2905,8 +3111,10 @@ export class BleachWorldController {
       }
     }
 
-    const horiz = Math.cos(this.cameraPitch) * this.cameraDist;
-    const vert = Math.sin(this.cameraPitch) * this.cameraDist;
+    const slowMoZoom = this.slowMoTimer > 0 ? 0.78 : 1.0;
+    const activeDist = this.cameraDist * slowMoZoom;
+    const horiz = Math.cos(this.cameraPitch) * activeDist;
+    const vert = Math.sin(this.cameraPitch) * activeDist;
     const desiredX = this.playerX + Math.sin(this.cameraYaw) * horiz;
     const desiredZ = this.playerZ + Math.cos(this.cameraYaw) * horiz;
     const minCamY = terrainHeightAt(desiredX, desiredZ) + 2.2;
@@ -2922,8 +3130,15 @@ export class BleachWorldController {
     this.curCamTarget.y = THREE.MathUtils.damp(this.curCamTarget.y, _tmpVec2.y, 12, rawDt);
     this.curCamTarget.z = THREE.MathUtils.damp(this.curCamTarget.z, _tmpVec2.z, 12, rawDt);
 
-    const baseFov = this.bankaiActive ? 64 : this.input.sprint && speedMag > 16 ? 63 : 58;
-    this.targetFov = THREE.MathUtils.damp(this.targetFov, baseFov, 4.5, rawDt);
+    const baseFov =
+      this.slowMoTimer > 0
+        ? 50
+        : this.bankaiActive
+          ? 64
+          : this.input.sprint && speedMag > 16
+            ? 63
+            : 58;
+    this.targetFov = THREE.MathUtils.damp(this.targetFov, baseFov, 5.5, rawDt);
     if (Math.abs(this.camera.fov - this.targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, this.targetFov, 8, rawDt);
       this.camera.updateProjectionMatrix();
@@ -3086,6 +3301,13 @@ export class BleachWorldController {
       inCombat: this.inCombat,
       damageFlash: this.damageFlash,
       speedFlash: this.speedFlash,
+      slowMoActive: this.slowMoTimer > 0,
+      slowMoIntensity:
+        this.slowMoTimer > 0 && this.slowMoTotal > 0
+          ? Math.min(1, this.slowMoTimer / (this.slowMoTotal * 0.55))
+          : 0,
+      slowMoLabel: this.slowMoTimer > 0 ? this.slowMoLabel : null,
+      storyCard: this.storyCard,
       gamepadConnected: this.gamepadConnected,
       gamepadName: this.gamepadName,
       showIdleHint: this.phase === 'PLAYING' && this.idleSec >= 4.0,

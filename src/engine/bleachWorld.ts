@@ -22,6 +22,9 @@ export const FRIEND_SPECS: FriendSpec[] = [
     accentColor: '#38bdf8',
     beaconColor: '#38bdf8',
     quote: 'You always charge in with that giant blade, Ichigo!',
+    pleaQuote: 'Ichigo… these chains are freezing my soul! Hurry, I know you never break a promise!',
+    rescuedReply: 'You really crossed every world just to save me… Thank you, Ichigo. I am never letting go of hope again.',
+    bondTitle: 'Sworn Shield of Soul Society',
   },
   {
     id: 'orihime',
@@ -36,6 +39,9 @@ export const FRIEND_SPECS: FriendSpec[] = [
     accentColor: '#f472b6',
     beaconColor: '#fb7185',
     quote: 'Kurosaki-kun! Thank you for coming all this way!',
+    pleaQuote: 'Kurosaki-kun… I am scared, please… I kept whispering your name so I would not lose heart!',
+    rescuedReply: 'Hearing your footsteps felt like sunrise after the longest night. Let my healing light protect you now!',
+    bondTitle: 'Warmth of Five Lives',
   },
   {
     id: 'chad',
@@ -50,6 +56,9 @@ export const FRIEND_SPECS: FriendSpec[] = [
     accentColor: '#f59e0b',
     beaconColor: '#fbbf24',
     quote: 'My right arm is yours whenever you need it.',
+    pleaQuote: 'Ichigo… do not worry about me. Just defeat the wardens and stay safe… I believe in your strength.',
+    rescuedReply: 'You broke through an entire army for a friend. As long as I breathe, nobody stands behind you unprotected.',
+    bondTitle: 'Unbreakable Brother-in-Arms',
   },
   {
     id: 'uryu',
@@ -64,6 +73,9 @@ export const FRIEND_SPECS: FriendSpec[] = [
     accentColor: '#60a5fa',
     beaconColor: '#60a5fa',
     quote: 'Even if you cut through everything, mind your blind spots.',
+    pleaQuote: 'Kurosaki! Their spiritual cage is draining us fast… Keep your blade steady and strike true!',
+    rescuedReply: 'I refused to admit it, yet you always arrive at the exact moment we need you most. You have my deepest gratitude.',
+    bondTitle: 'Pride of the Last Quincy',
   },
   {
     id: 'renji',
@@ -78,6 +90,9 @@ export const FRIEND_SPECS: FriendSpec[] = [
     accentColor: '#ef4444',
     beaconColor: '#f97316',
     quote: 'Took you long enough! Now let us tear this place down!',
+    pleaQuote: 'Hey, Ichigo! Break this cursed seal before they drag us into the abyss! Save the others first if you have to!',
+    rescuedReply: 'Damn it, you almost made me shed a tear… We owe you our lives, pal. Let us bring everyone home together!',
+    bondTitle: 'Roar of the Red Fang',
   },
 ];
 
@@ -235,24 +250,49 @@ export function terrainColorAt(
 
 export function createGrassGrainTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#efefef';
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#ececec';
+  ctx.fillRect(0, 0, 512, 512);
 
-  for (let i = 0; i < 4200; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const v = 200 + Math.floor(Math.random() * 54);
-    ctx.fillStyle = `rgb(${v},${v},${v})`;
-    ctx.fillRect(x, y, 2, 2 + Math.random() * 3.5);
+  // Soft macro organic earth/moss patches
+  for (let i = 0; i < 160; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const r = 18 + Math.random() * 44;
+    const v = 210 + Math.floor(Math.random() * 42);
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(0, `rgba(${v},${v},${v},0.32)`);
+    g.addColorStop(1, `rgba(${v},${v},${v},0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Fine directional grass & soil micro-strokes
+  for (let i = 0; i < 9500; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const v = 178 + Math.floor(Math.random() * 76);
+    ctx.fillStyle = `rgba(${v},${v},${v},0.72)`;
+    ctx.fillRect(x, y, 1.5, 3 + Math.random() * 5);
+  }
+
+  // Subtle dark pebble/root speckles for photographic micro-contrast
+  for (let i = 0; i < 1100; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const s = 1 + Math.random() * 2.2;
+    ctx.fillStyle = `rgba(110,110,110,${0.18 + Math.random() * 0.25})`;
+    ctx.fillRect(x, y, s, s);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(92, 92);
+  tex.repeat.set(96, 96);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = maxAniso;
   return tex;
@@ -260,37 +300,67 @@ export function createGrassGrainTexture(maxAniso: number): THREE.CanvasTexture {
 
 export function createBumpGrainTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#808080';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 3200; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const v = 80 + Math.floor(Math.random() * 110);
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Broad terrain ridges
+  for (let i = 0; i < 240; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const r = 10 + Math.random() * 28;
+    const v = 70 + Math.floor(Math.random() * 115);
+    const grad = ctx.createRadialGradient(x, y, 1, x, y, r);
+    grad.addColorStop(0, `rgba(${v},${v},${v},0.45)`);
+    grad.addColorStop(1, 'rgba(128,128,128,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Crisp soil & pebble height bumps
+  for (let i = 0; i < 8200; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const v = 45 + Math.floor(Math.random() * 175);
     ctx.fillStyle = `rgb(${v},${v},${v})`;
-    ctx.fillRect(x, y, 2 + Math.random() * 2, 2 + Math.random() * 2);
+    ctx.fillRect(x, y, 2 + Math.random() * 2.5, 2 + Math.random() * 2.5);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(92, 92);
+  tex.repeat.set(96, 96);
   return tex;
 }
 
 export function createBrushedSteelTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#d1d5db';
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#d4d8de';
+  ctx.fillRect(0, 0, 512, 512);
 
-  for (let y = 0; y < 256; y++) {
-    const shade = 185 + Math.floor(Math.sin(y * 0.7) * 14 + Math.random() * 24);
-    ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
-    ctx.fillRect(0, y, 256, 1);
+  // Forged brushed steel & subtle Damascus wave sheen
+  for (let y = 0; y < 512; y++) {
+    const shade = 178 + Math.floor(Math.sin(y * 0.42) * 18 + Math.cos(y * 0.14) * 12 + Math.random() * 26);
+    ctx.fillStyle = `rgb(${shade},${shade},${Math.min(255, shade + 4)})`;
+    ctx.fillRect(0, y, 512, 1);
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 24; i++) {
+    ctx.beginPath();
+    const yBase = (i / 24) * 512;
+    for (let x = 0; x <= 512; x += 16) {
+      const yy = yBase + Math.sin(x * 0.03 + i * 0.9) * 8;
+      if (x === 0) ctx.moveTo(x, yy);
+      else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
   }
 
   const tex = new THREE.CanvasTexture(canvas);

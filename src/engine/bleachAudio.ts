@@ -25,6 +25,9 @@ export type BleachSfxKind =
   | 'jump'
   | 'land'
   | 'hurt'
+  | 'slowMoBlade'
+  | 'slowMoRelease'
+  | 'emotionalSwell'
   | 'victory';
 
 // 20 realm musical tuning profiles (root Hz + pentatonic/modal semitone ratios + timbre)
@@ -357,6 +360,29 @@ class BleachAudioEngine {
         tone('sawtooth', 165, 62, 0.22, 0.11);
         noise(0.14, 420, 0.12);
         break;
+      case 'slowMoBlade': {
+        // Dramatic sub-bass time dilation drop + resonant katana ring
+        tone('sine', 128, 34, 1.05, 0.2);
+        tone('sawtooth', 96, 28, 0.85, 0.06);
+        tone('triangle', 1320, 480, 0.95, 0.075, 0.03);
+        tone('sine', 1980, 740, 0.85, 0.045, 0.05);
+        noise(0.55, 680, 0.16, 0.01);
+        break;
+      }
+      case 'slowMoRelease':
+        noise(0.18, 2100, 0.1);
+        tone('sine', 160, 520, 0.16, 0.05);
+        break;
+      case 'emotionalSwell': {
+        // Warm ascending harp/strings reunion chord with gentle shimmer
+        const chord = [261.63, 329.63, 392.0, 493.88, 523.25, 659.25, 783.99];
+        chord.forEach((hz, idx) => {
+          const delay = idx * 0.09;
+          tone('triangle', hz, hz * 1.003, 1.35, idx < 3 ? 0.065 : 0.05, delay);
+          tone('sine', hz * 2, hz * 2, 0.95, 0.022, delay + 0.04);
+        });
+        break;
+      }
       case 'victory':
         tone('triangle', 523.25, 523.25, 0.32, 0.1, 0);
         tone('triangle', 659.25, 659.25, 0.32, 0.1, 0.14);

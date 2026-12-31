@@ -219,6 +219,22 @@ APP_URL="http://localhost:3000"
 
 ---
 
+## GitHub Pages (`*.github.io`) Deployment
+
+BlendForge Studio is pre-configured to deploy seamlessly to **GitHub Pages** (`https://<username>.github.io/<repo>/`):
+
+- Relative Vite base path (`base: './'`) and relative `./logo.svg` references ensure all assets load cleanly on both root domains and repository subpaths.
+- `.github/workflows/deploy-pages.yml` automatically installs dependencies, builds `dist/`, ensures `.nojekyll` is present, and deploys via `actions/deploy-pages@v4` on every push to `main` or `master`.
+- `public/pages.html` provides a standalone GitHub Pages showcase & feature overview page linking directly to the live studio (`./index.html`).
+- `public/404.html` smoothly redirects stray subpaths back to the main app.
+
+**To go live on `*.github.io`:**
+1. Push this repository to GitHub on the `main` branch.
+2. Open **Settings → Pages** in your GitHub repository.
+3. Under **Build and deployment → Source**, choose **GitHub Actions**.
+
+---
+
 ## Credits
 
 <div align="center">

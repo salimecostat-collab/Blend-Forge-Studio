@@ -101,7 +101,7 @@ export function TopMenuBar(props: TopMenuBarProps) {
       <div className="flex items-center gap-1 min-w-0">
         <div className="flex items-center gap-1.5 pr-2.5 mr-1 border-r border-[#303030] shrink-0" title="BlendForge Studio — developed by slimani salim">
           <img
-            src="/logo.svg"
+            src="./logo.svg"
             alt="BlendForge Studio Logo"
             className="w-5 h-5 rounded-sm shrink-0"
           />
