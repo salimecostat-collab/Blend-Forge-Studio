@@ -99,12 +99,17 @@ export function TopMenuBar(props: TopMenuBarProps) {
     >
       {/* Left: Brand + Blender Menus */}
       <div className="flex items-center gap-1 min-w-0">
-        <div className="flex items-center gap-1.5 pr-2.5 mr-1 border-r border-[#303030] shrink-0">
-          <div className="w-4 h-4 rounded-sm bg-[#e57324] flex items-center justify-center text-[10px] font-bold text-[#141414]">
-            B
-          </div>
+        <div className="flex items-center gap-1.5 pr-2.5 mr-1 border-r border-[#303030] shrink-0" title="BlendForge Studio — developed by slimani salim">
+          <img
+            src="/logo.svg"
+            alt="BlendForge Studio Logo"
+            className="w-5 h-5 rounded-sm shrink-0"
+          />
           <span className="font-semibold text-[12px] tracking-tight text-[#f0f0f0] whitespace-nowrap">
             BlendForge Studio
+          </span>
+          <span className="hidden xl:inline text-[9px] font-medium tracking-wide text-[#9ca3af] border-l border-[#343434] pl-1.5 whitespace-nowrap">
+            developed by slimani salim
           </span>
         </div>
 
