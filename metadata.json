@@ -1,0 +1,6 @@
+{
+  "name": "BlendForge Studio",
+  "description": "Full-featured browser-based 3D creation suite for modeling, sculpting, character rigging, shading, animation, and rendering.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
