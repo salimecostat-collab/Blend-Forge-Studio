@@ -1924,27 +1924,72 @@ export class BleachWorldController {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
-      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'tab'].includes(k)) {
+      const c = e.code;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(c) || ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'tab'].includes(k)) {
         e.preventDefault();
       }
-      if (k === 'w' || k === 'arrowup') this.input.forward = down;
-      if (k === 's' || k === 'arrowdown') this.input.backward = down;
-      if (k === 'a') this.input.left = down;
-      if (k === 'd') this.input.right = down;
-      if (k === 'q' || k === 'arrowleft') this.input.camLeft = down;
-      if (k === 'e' || k === 'arrowright') this.input.camRight = down;
-      if (k === ' ') this.input.jump = down;
-      if (k === 'shift' || k === 'l') {
+      if (c === 'KeyW' || c === 'ArrowUp' || k === 'w' || k === 'arrowup') this.input.forward = down;
+      if (c === 'KeyS' || c === 'ArrowDown' || k === 's' || k === 'arrowdown') this.input.backward = down;
+      if (c === 'KeyA' || k === 'a') this.input.left = down;
+      if (c === 'KeyD' || k === 'd') this.input.right = down;
+      if (c === 'KeyQ' || c === 'ArrowLeft' || k === 'q' || k === 'arrowleft') this.input.camLeft = down;
+      if (c === 'KeyE' || c === 'ArrowRight' || k === 'e' || k === 'arrowright') this.input.camRight = down;
+      if (c === 'Space' || k === ' ') this.input.jump = down;
+      if (c === 'ShiftLeft' || c === 'ShiftRight' || c === 'KeyL' || k === 'shift' || k === 'l') {
         this.input.dash = down;
         this.input.sprint = down;
       }
-      if (k === 'j') this.input.attack = down;
-      if (k === 'k' || k === 'r') this.input.getsuga = down;
-      if (k === 'v') this.input.bankai = down;
-      if (k === 'f') this.input.interact = down;
-      if (k === 'z' || k === 'tab') this.input.lockOn = down;
-      if (down && k === 'm' && this.onOpenAtlas) this.onOpenAtlas();
-      if (down && k === 'n' && this.phase === 'PLAYING') this.nextWorld();
+      const isSlashKey = c === 'KeyJ' || c === 'KeyG' || k === 'j' || k === 'g' || k === 'ت' || k === 'ل';
+      const isGetsugaKey = c === 'KeyK' || c === 'KeyR' || k === 'k' || k === 'r' || k === 'ن';
+      const isBankaiKey = c === 'KeyV' || k === 'v' || k === 'ر';
+      const isInteractKey = c === 'KeyF' || k === 'f' || k === 'ب';
+      const isLockKey = c === 'KeyZ' || c === 'Tab' || k === 'z' || k === 'tab';
+
+      if (isSlashKey) {
+        this.input.attack = down;
+        if (down && this.phase === 'PLAYING' && !e.repeat) {
+          this.prevAttack = true;
+          this.performSlash();
+        }
+      }
+      if (isGetsugaKey) {
+        this.input.getsuga = down;
+        if (down && this.phase === 'PLAYING' && !e.repeat) {
+          this.prevGetsuga = true;
+          this.fireGetsuga();
+        }
+      }
+      if (isBankaiKey) {
+        this.input.bankai = down;
+        if (down && this.phase === 'PLAYING' && !e.repeat) {
+          this.prevBankai = true;
+          this.activateBankai();
+        }
+      }
+      if (isInteractKey) {
+        this.input.interact = down;
+        if (down && this.phase === 'PLAYING' && !e.repeat) {
+          this.prevInteract = true;
+          this.tryInteract();
+        }
+      }
+      if (isLockKey) {
+        this.input.lockOn = down;
+        if (down && this.phase === 'PLAYING' && !e.repeat) {
+          this.prevLock = true;
+          this.toggleLockOn();
+        }
+      }
+      if (down && !e.repeat && (c === 'Space' || k === ' ') && this.phase === 'PLAYING') {
+        this.prevJump = true;
+        this.performJump();
+      }
+      if (down && !e.repeat && (c === 'KeyM' || k === 'm' || k === 'ة') && this.onOpenAtlas) this.onOpenAtlas();
+      if (down && !e.repeat && (c === 'KeyN' || k === 'n' || k === 'ى') && this.phase === 'PLAYING') this.nextWorld();
+    };
+
+    const onBlur = () => {
+      this.input = emptyBleachInput();
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -1977,6 +2022,7 @@ export class BleachWorldController {
     window.addEventListener('resize', onResize);
     window.addEventListener('keydown', (this._kd = (e) => onKey(e, true)));
     window.addEventListener('keyup', (this._ku = (e) => onKey(e, false)));
+    window.addEventListener('blur', onBlur);
     this.renderer.domElement.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
@@ -1987,6 +2033,7 @@ export class BleachWorldController {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', this._kd);
       window.removeEventListener('keyup', this._ku);
+      window.removeEventListener('blur', onBlur);
       this.renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);

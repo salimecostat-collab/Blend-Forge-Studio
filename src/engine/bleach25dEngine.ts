@@ -327,6 +327,37 @@ interface WeatherDrop {
   phase: number;
 }
 
+interface SlashTrail {
+  x: number;
+  y: number;
+  angle: number;
+  radius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  heavy: boolean;
+}
+
+interface LightningBolt {
+  points: { x: number; y: number }[];
+  color: string;
+  life: number;
+  maxLife: number;
+  width: number;
+}
+
+interface ImpactSpark {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  len: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 interface Renderable {
   y: number;
   draw: (ctx: CanvasRenderingContext2D) => void;
@@ -442,7 +473,13 @@ export class Bleach25DEngine {
   private particles: Particle[] = [];
   private rings: ShockRing[] = [];
   private floatNums: FloatNum[] = [];
+  private slashTrails: SlashTrail[] = [];
+  private lightningBolts: LightningBolt[] = [];
+  private impactSparks: ImpactSpark[] = [];
   private weather: WeatherDrop[] = [];
+  private ambientMotes: { x: number; y: number; r: number; phase: number; vx: number; vy: number }[] = [];
+  private footDustTimer = 0;
+  private impactFlash = 0;
   private viewW = 1280;
   private viewH = 720;
 
@@ -467,6 +504,7 @@ export class Bleach25DEngine {
 
   private _kd: (e: KeyboardEvent) => void = () => {};
   private _ku: (e: KeyboardEvent) => void = () => {};
+  private _blur: () => void = () => {};
   private _ro: ResizeObserver | null = null;
 
   constructor(canvas: HTMLCanvasElement, onHud: (hud: B25HudSnapshot) => void) {
@@ -500,23 +538,66 @@ export class Bleach25DEngine {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
-      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
-      if (k === 'w' || k === 'arrowup') this.input.up = down;
-      if (k === 's' || k === 'arrowdown') this.input.down = down;
-      if (k === 'a' || k === 'arrowleft') this.input.left = down;
-      if (k === 'd' || k === 'arrowright') this.input.right = down;
-      if (k === ' ') this.input.jump = down;
-      if (k === 'shift' || k === 'l') this.input.dash = down;
-      if (k === 'j') this.input.attack = down;
-      if (k === 'k' || k === 'r') this.input.getsuga = down;
-      if (k === 'v') this.input.bankai = down;
-      if (k === 'f') this.input.interact = down;
-      if (k === 't') this.input.warp = down;
+      const c = e.code;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(c) || ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
+        e.preventDefault();
+      }
+      if (c === 'KeyW' || c === 'ArrowUp' || k === 'w' || k === 'arrowup') this.input.up = down;
+      if (c === 'KeyS' || c === 'ArrowDown' || k === 's' || k === 'arrowdown') this.input.down = down;
+      if (c === 'KeyA' || c === 'ArrowLeft' || k === 'a' || k === 'arrowleft') this.input.left = down;
+      if (c === 'KeyD' || c === 'ArrowRight' || k === 'd' || k === 'arrowright') this.input.right = down;
+      if (c === 'Space' || k === ' ') this.input.jump = down;
+      if (c === 'ShiftLeft' || c === 'ShiftRight' || c === 'KeyL' || k === 'shift' || k === 'l') this.input.dash = down;
+
+      const isSlash = c === 'KeyJ' || c === 'KeyG' || k === 'j' || k === 'g' || k === 'ت' || k === 'ل';
+      const isGetsuga = c === 'KeyK' || c === 'KeyR' || k === 'k' || k === 'r' || k === 'ن';
+      const isBankai = c === 'KeyV' || k === 'v' || k === 'ر';
+      const isInteract = c === 'KeyF' || k === 'f' || k === 'ب';
+      const isWarp = c === 'KeyT' || k === 't' || k === 'ف';
+
+      if (isSlash) {
+        this.input.attack = down;
+        if (down && this.phase === 'PLAYING' && !e.repeat) {
+          this.prev.attack = true;
+          this.doSlash();
+        }
+      }
+      if (isGetsuga) {
+        this.input.getsuga = down;
+        if (down && this.phase === 'PLAYING' && !e.repeat) {
+          this.prev.getsuga = true;
+          this.doGetsuga();
+        }
+      }
+      if (isBankai) {
+        this.input.bankai = down;
+        if (down && this.phase === 'PLAYING' && !e.repeat) {
+          this.prev.bankai = true;
+          this.doBankai();
+        }
+      }
+      if (isInteract) this.input.interact = down;
+      if (isWarp) this.input.warp = down;
+    };
+    const onBlur = () => {
+      this.input.up = false;
+      this.input.down = false;
+      this.input.left = false;
+      this.input.right = false;
+      this.input.jump = false;
+      this.input.dash = false;
+      this.input.attack = false;
+      this.input.getsuga = false;
+      this.input.bankai = false;
+      this.input.interact = false;
+      this.input.warp = false;
     };
     this._kd = (e) => onKey(e, true);
     this._ku = (e) => onKey(e, false);
+    this._blur = onBlur;
     window.addEventListener('keydown', this._kd);
     window.addEventListener('keyup', this._ku);
+    window.addEventListener('blur', this._blur);
 
     if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
       this._ro = new ResizeObserver(() => this.resize());
@@ -568,6 +649,22 @@ export class Bleach25DEngine {
     this.afterimages = [];
     this.particles = [];
     this.rings = [];
+    this.slashTrails = [];
+    this.lightningBolts = [];
+    this.impactSparks = [];
+    this.impactFlash = 0;
+    if (this.ambientMotes.length === 0) {
+      for (let i = 0; i < 42; i++) {
+        this.ambientMotes.push({
+          x: Math.random() * 1400,
+          y: Math.random() * 900,
+          r: 1.5 + Math.random() * 3.4,
+          phase: Math.random() * Math.PI * 2,
+          vx: 8 + Math.random() * 14,
+          vy: -6 - Math.random() * 14,
+        });
+      }
+    }
     this.floatNums = [];
     this.solvedPuzzles.clear();
 
@@ -1080,7 +1177,58 @@ export class Bleach25DEngine {
     this.pvx += Math.cos(this.aimAngle) * lunge;
     this.pvy += Math.sin(this.aimAngle) * lunge;
     bleachAudio.play(this.attackCombo === 2 ? 'slashHeavy' : 'slash');
+    const slashCol = this.bankaiActive ? '#ef4444' : this.counterBuff ? '#fde047' : '#38bdf8';
+    this.slashTrails.push({
+      x: this.px,
+      y: this.py,
+      angle: this.aimAngle,
+      radius: this.bankaiActive ? 116 : this.attackCombo === 2 ? 106 : 92,
+      color: slashCol,
+      life: this.attackCombo === 2 ? 0.3 : 0.22,
+      maxLife: this.attackCombo === 2 ? 0.3 : 0.22,
+      heavy: this.attackCombo === 2,
+    });
+    this.spawnSparks(
+      this.px + Math.cos(this.aimAngle) * 58,
+      this.py + Math.sin(this.aimAngle) * 44,
+      36,
+      slashCol,
+      this.attackCombo === 2 ? 10 : 6,
+    );
     this.checkMeleePuzzles();
+  }
+
+  private spawnSparks(x: number, y: number, z: number, color: string, count: number) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 260 + Math.random() * 440;
+      this.impactSparks.push({
+        x,
+        y,
+        z,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        len: 14 + Math.random() * 24,
+        color: i % 3 === 0 ? '#ffffff' : color,
+        life: 0.16 + Math.random() * 0.16,
+        maxLife: 0.32,
+      });
+    }
+  }
+
+  private spawnLightningBolt(x1: number, y1: number, x2: number, y2: number, color: string, width = 3.5) {
+    const segs = 9;
+    const pts: { x: number; y: number }[] = [{ x: x1, y: y1 }];
+    for (let i = 1; i < segs; i++) {
+      const t = i / segs;
+      const jitter = (1 - Math.abs(t - 0.5) * 1.4) * 72;
+      pts.push({
+        x: x1 + (x2 - x1) * t + (Math.random() - 0.5) * jitter,
+        y: y1 + (y2 - y1) * t + (Math.random() - 0.5) * jitter,
+      });
+    }
+    pts.push({ x: x2, y: y2 });
+    this.lightningBolts.push({ points: pts, color, life: 0.28, maxLife: 0.28, width });
   }
 
   private checkMeleePuzzles() {
@@ -1161,9 +1309,14 @@ export class Bleach25DEngine {
     });
     this.facing = Math.cos(angle) >= 0 ? 1 : -1;
     this.speedFlash = 0.52;
+    this.impactFlash = Math.max(this.impactFlash, this.bankaiActive ? 0.34 : 0.18);
     this.camShake = Math.max(this.camShake, this.bankaiActive ? 9.5 : 5.5);
-    this.spawnRing(this.px, this.py, this.bankaiActive ? 160 : 110, this.bankaiActive ? '#ef4444' : '#38bdf8', 0.38);
-    this.spawnBurst(this.px, this.py, 28, this.bankaiActive ? '#ef4444' : '#7dd3fc', 16, 250, true);
+    this.spawnRing(this.px, this.py, this.bankaiActive ? 175 : 120, this.bankaiActive ? '#ef4444' : '#38bdf8', 0.42);
+    this.spawnBurst(this.px, this.py, 28, this.bankaiActive ? '#ef4444' : '#7dd3fc', 20, 290, true);
+    this.spawnSparks(this.px + Math.cos(angle) * 42, this.py + Math.sin(angle) * 32, 32, this.bankaiActive ? '#ef4444' : '#7dd3fc', 12);
+    if (this.bankaiActive) {
+      this.spawnLightningBolt(this.px, this.py - 260, this.px + Math.cos(angle) * 60, this.py + Math.sin(angle) * 40, '#ef4444', 4);
+    }
     bleachAudio.play('getsuga');
     this.toast(this.bankaiActive ? 'GETSUGA KUROI!' : 'GETSUGA TENSHO!', this.bankaiActive ? 'Bankai Crimson Crescent!' : 'Reiatsu Wave Unleashed');
   }
@@ -1176,11 +1329,18 @@ export class Bleach25DEngine {
     this.sp = this.maxSp;
     this.hp = Math.min(this.maxHp, this.hp + 40);
     this.speedFlash = 1.0;
+    this.impactFlash = 0.65;
     this.camShake = 15;
     this.hitStop = 0.08;
-    this.spawnRing(this.px, this.py, 320, '#ef4444', 0.72);
-    this.spawnRing(this.px, this.py, 240, '#111827', 0.55);
-    this.spawnBurst(this.px, this.py, 35, '#ef4444', 42, 360, true);
+    this.spawnRing(this.px, this.py, 360, '#ef4444', 0.78);
+    this.spawnRing(this.px, this.py, 260, '#111827', 0.58);
+    this.spawnRing(this.px, this.py, 190, '#fde047', 0.44);
+    this.spawnBurst(this.px, this.py, 35, '#ef4444', 48, 390, true);
+    this.spawnSparks(this.px, this.py, 38, '#ef4444', 22);
+    for (let i = 0; i < 4; i++) {
+      const ox = (Math.random() - 0.5) * 320;
+      this.spawnLightningBolt(this.px + ox, this.py - 420, this.px + ox * 0.25, this.py, i % 2 === 0 ? '#ef4444' : '#fef08a', 4.5);
+    }
     bleachAudio.play('bankai');
     this.toast('BANKAI: TENSA ZANGETSU', 'Blazing Speed · Crimson Power · Rapid Getsuga!');
   }
@@ -1203,8 +1363,11 @@ export class Bleach25DEngine {
       this.bankaiCharge = Math.min(100, this.bankaiCharge + 24);
       this.score += 250;
       this.speedFlash = 0.9;
-      this.spawnRing(this.px, this.py, 185, '#fde047', 0.48);
-      this.spawnBurst(this.px, this.py, 30, '#fde047', 22, 270, true);
+      this.impactFlash = 0.42;
+      this.spawnRing(this.px, this.py, 210, '#fde047', 0.5);
+      this.spawnBurst(this.px, this.py, 30, '#fde047', 26, 290, true);
+      this.spawnSparks(this.px, this.py, 34, '#fde047', 16);
+      this.spawnLightningBolt(this.px, this.py - 320, this.px, this.py, '#fde047', 4.2);
       this.spawnFloat(this.px, this.py, 84, 'SHUNPO COUNTER!', '#fde047', true);
       bleachAudio.play('critSlash');
       this.toast('SHUNPO COUNTER!', 'Perfect Dodge · Next slash deals MASSIVE crit!');
@@ -1828,6 +1991,53 @@ export class Bleach25DEngine {
       f.life -= dt;
       if (f.life <= 0) this.floatNums.splice(i, 1);
     }
+    for (let i = this.slashTrails.length - 1; i >= 0; i--) {
+      this.slashTrails[i].life -= dt;
+      if (this.slashTrails[i].life <= 0) this.slashTrails.splice(i, 1);
+    }
+    for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
+      this.lightningBolts[i].life -= dt;
+      if (this.lightningBolts[i].life <= 0) this.lightningBolts.splice(i, 1);
+    }
+    for (let i = this.impactSparks.length - 1; i >= 0; i--) {
+      const sp = this.impactSparks[i];
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vx *= 0.88;
+      sp.vy *= 0.88;
+      sp.life -= dt;
+      if (sp.life <= 0) this.impactSparks.splice(i, 1);
+    }
+    this.impactFlash = Math.max(0, this.impactFlash - dt * 2.2);
+
+    // Subtle footstep dust / Reiatsu sparks while sprinting!
+    const moveSpd = Math.hypot(this.pvx, this.pvy);
+    if (this.grounded && moveSpd > 140) {
+      this.footDustTimer -= dt;
+      if (this.footDustTimer <= 0) {
+        this.footDustTimer = this.bankaiActive ? 0.05 : 0.1;
+        this.particles.push({
+          x: this.px + (Math.random() - 0.5) * 18,
+          y: this.py + (Math.random() - 0.5) * 8,
+          z: 4,
+          vx: -this.pvx * 0.16 + (Math.random() - 0.5) * 28,
+          vy: -this.pvy * 0.16 + (Math.random() - 0.5) * 24,
+          vz: 24 + Math.random() * 28,
+          size: this.bankaiActive ? 4.5 : 3.6,
+          color: this.bankaiActive ? '#ef4444' : this.theme.meadowHighlight,
+          life: 0.34,
+          maxLife: 0.34,
+          glow: this.bankaiActive,
+        });
+      }
+    }
+
+    // Update drifting ambient spiritual motes in screen space
+    for (const m of this.ambientMotes) {
+      m.x = (m.x + m.vx * dt) % Math.max(1, this.viewW);
+      m.y -= Math.abs(m.vy) * dt;
+      if (m.y < -12) m.y = this.viewH + 12;
+    }
 
     // Smooth Zelda-style camera with subtle look-ahead toward locked threat/objective!
     const lookBiasX = Math.cos(this.lookAngle) * (this.lockKind === 'danger' || this.lockKind === 'enemy' ? 68 : 28);
@@ -1851,6 +2061,11 @@ export class Bleach25DEngine {
     this.hitStop = isCrit ? 0.055 : 0.032;
     this.camShake = Math.max(this.camShake, isCrit ? 8.5 : 4.5);
     this.spawnBurst(h.x, h.y, 26, isCrit ? '#fde047' : this.bankaiActive ? '#ef4444' : '#38bdf8', isCrit ? 18 : 11, 240, true);
+    this.spawnSparks(h.x, h.y, 34, isCrit ? '#fde047' : this.bankaiActive ? '#ef4444' : '#7dd3fc', isCrit ? 14 : 8);
+    if (isCrit) {
+      this.impactFlash = Math.max(this.impactFlash, 0.25);
+      this.spawnRing(h.x, h.y, 92, '#fde047', 0.32);
+    }
     this.spawnFloat(h.x, h.y, 64, isCrit ? `${dmg}!` : `${dmg}`, isCrit ? '#fde047' : '#ffffff', isCrit);
     bleachAudio.play(isCrit ? 'critSlash' : 'hit');
 
@@ -1859,8 +2074,14 @@ export class Bleach25DEngine {
       this.hollowsDefeated += 1;
       this.score += h.kind === 'boss' ? 1600 : h.kind === 'brute' ? 280 : 180;
       this.bankaiCharge = Math.min(100, this.bankaiCharge + (h.kind === 'boss' ? 50 : 16));
-      this.spawnBurst(h.x, h.y, 32, this.theme.accent, h.kind === 'boss' ? 42 : 20, 290, true);
-      this.spawnRing(h.x, h.y, h.kind === 'boss' ? 260 : 115, '#ffffff', 0.55);
+      this.spawnBurst(h.x, h.y, 32, this.theme.accent, h.kind === 'boss' ? 48 : 22, 320, true);
+      this.spawnSparks(h.x, h.y, 38, h.kind === 'boss' ? '#ef4444' : this.theme.accent, h.kind === 'boss' ? 26 : 12);
+      this.spawnRing(h.x, h.y, h.kind === 'boss' ? 300 : 130, '#ffffff', 0.58);
+      if (h.kind === 'boss') {
+        this.impactFlash = 0.62;
+        this.spawnLightningBolt(h.x, h.y - 420, h.x, h.y, '#ef4444', 5);
+        this.spawnLightningBolt(h.x - 80, h.y - 360, h.x + 20, h.y, '#fde047', 3.5);
+      }
       bleachAudio.play('hollowDefeat');
       if (h.kind === 'boss') {
         this.toast(`${this.theme.bossName} Defeated!`, 'Free Renji & enter the Senkaimon Portal!');
@@ -1971,6 +2192,16 @@ export class Bleach25DEngine {
         ctx.beginPath();
         ctx.ellipse(p.x, p.y, p.rx * (0.28 + phase * 0.58), p.ry * (0.28 + phase * 0.58), 0, 0, Math.PI * 2);
         ctx.stroke();
+      }
+      // Sparkling sunlit water caustics shimmer
+      ctx.fillStyle = '#ffffff';
+      for (let cIdx = 0; cIdx < 6; cIdx++) {
+        const sx = p.x + Math.sin(this.elapsed * 0.8 + cIdx * 1.9) * p.rx * 0.56;
+        const sy = p.y + Math.cos(this.elapsed * 0.65 + cIdx * 2.4) * p.ry * 0.5;
+        ctx.globalAlpha = 0.22 + 0.18 * Math.sin(this.elapsed * 3.4 + cIdx);
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 22 + (cIdx % 3) * 10, 5.5, 0.18, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.globalAlpha = 1;
       if (p.bridge) {
@@ -2224,32 +2455,135 @@ export class Bleach25DEngine {
     list.sort((a, b) => a.y - b.y);
     for (const item of list) item.draw(ctx);
 
-    // 11. Getsuga Tensho waves
+    // 11. Multi-layered glowing Getsuga Tensho waves with additive bloom aura!
     for (const wv of this.waves) {
       ctx.save();
       ctx.translate(wv.x, wv.y - 30);
       ctx.rotate(wv.angle);
-      ctx.fillStyle = wv.bankai ? '#09090b' : '#38bdf8';
-      ctx.strokeStyle = wv.bankai ? '#ef4444' : '#e0f2fe';
-      ctx.lineWidth = wv.bankai ? 6 : 4;
+      const rad = wv.bankai ? 72 : 56;
+      const lifeRatio = Math.max(0.2, wv.life / wv.maxLife);
+      // Outer additive Reiatsu bloom
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.42 * lifeRatio;
+      ctx.strokeStyle = wv.bankai ? '#ef4444' : '#38bdf8';
+      ctx.lineWidth = wv.bankai ? 26 : 20;
       ctx.beginPath();
-      ctx.arc(0, 0, wv.bankai ? 68 : 54, -1.18, 1.18);
-      ctx.quadraticCurveTo(wv.bankai ? 18 : 14, 0, Math.cos(-1.18) * (wv.bankai ? 68 : 54), Math.sin(-1.18) * (wv.bankai ? 68 : 54));
+      ctx.arc(-4, 0, rad, -1.24, 1.24);
+      ctx.stroke();
+      // Trailing energy wisp ribbon
+      ctx.globalAlpha = 0.5 * lifeRatio;
+      ctx.strokeStyle = wv.bankai ? '#f97316' : '#7dd3fc';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(-22, 0, rad * 0.88, -1.0, 1.0);
+      ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      // Core crescent blade
+      ctx.fillStyle = wv.bankai ? '#09090b' : '#38bdf8';
+      ctx.strokeStyle = wv.bankai ? '#ef4444' : '#f0f9ff';
+      ctx.lineWidth = wv.bankai ? 6.5 : 4.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, -1.18, 1.18);
+      ctx.quadraticCurveTo(wv.bankai ? 18 : 14, 0, Math.cos(-1.18) * rad, Math.sin(-1.18) * rad);
       ctx.fill();
+      ctx.stroke();
+      // Incandescent white leading edge
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(3, 0, rad - 1, -0.95, 0.95);
       ctx.stroke();
       ctx.restore();
     }
 
-    // 12. Cero enemy projectiles
+    // 11b. Persistent glowing anime sword slash ribbons!
+    for (const st of this.slashTrails) {
+      const a = Math.max(0, st.life / st.maxLife);
+      ctx.save();
+      ctx.translate(st.x, st.y - 36);
+      ctx.rotate(st.angle);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = a * 0.78;
+      ctx.strokeStyle = st.color;
+      ctx.lineWidth = (st.heavy ? 24 : 16) * a;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, st.radius, -1.15, 1.15);
+      ctx.stroke();
+      ctx.globalAlpha = a * 0.95;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = (st.heavy ? 7 : 4.5) * a;
+      ctx.beginPath();
+      ctx.arc(2, 0, st.radius - 4, -0.95, 0.95);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 11c. Branching crackling spiritual lightning bolts!
+    for (const bolt of this.lightningBolts) {
+      const a = Math.max(0, bolt.life / bolt.maxLife);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      bolt.points.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.globalAlpha = a * 0.72;
+      ctx.strokeStyle = bolt.color;
+      ctx.lineWidth = bolt.width * 3.2;
+      ctx.stroke();
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = bolt.width * 0.95;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 11d. Razor-sharp directional impact sparks!
+    for (const sp of this.impactSparks) {
+      const a = Math.max(0, sp.life / sp.maxLife);
+      const spd = Math.hypot(sp.vx, sp.vy) || 1;
+      const nx = sp.vx / spd;
+      const ny = sp.vy / spd;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = sp.color;
+      ctx.lineWidth = 2.6 * a + 0.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sp.x, sp.y - sp.z);
+      ctx.lineTo(sp.x - nx * sp.len, sp.y - sp.z - ny * sp.len);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 12. Cero enemy projectiles with plasma rings & fiery tails
     for (const c of this.ceroOrbs) {
       ctx.save();
-      const grd = ctx.createRadialGradient(c.x, c.y - 26, 2, c.x, c.y - 26, c.radius * 2.1);
+      const sp = Math.hypot(c.vx, c.vy) || 1;
+      const tx = -c.vx / sp;
+      const ty = -c.vy / sp;
+      // Glowing plasma comet tail
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(239,68,68,0.68)';
+      ctx.lineWidth = c.radius * 1.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y - 26);
+      ctx.lineTo(c.x + tx * 46, c.y - 26 + ty * 46);
+      ctx.stroke();
+      const grd = ctx.createRadialGradient(c.x, c.y - 26, 2, c.x, c.y - 26, c.radius * 2.5);
       grd.addColorStop(0, '#ffffff');
-      grd.addColorStop(0.35, '#ef4444');
+      grd.addColorStop(0.32, '#ef4444');
       grd.addColorStop(1, 'rgba(239,68,68,0)');
       ctx.fillStyle = grd;
       ctx.beginPath();
-      ctx.arc(c.x, c.y - 26, c.radius * 2.1, 0, Math.PI * 2);
+      ctx.arc(c.x, c.y - 26, c.radius * 2.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -2373,6 +2707,50 @@ export class Bleach25DEngine {
         ctx.stroke();
       }
       ctx.restore();
+    }
+
+    // Soft drifting cloud shadows sweeping across the screen for 2.5D depth
+    ctx.save();
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.08)';
+    for (let i = 0; i < 3; i++) {
+      const cx = ((i * w * 0.48 + this.elapsed * 26) % (w + 520)) - 260;
+      const cy = h * (0.24 + i * 0.27);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 220, 74, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Glowing floating ambient spiritual motes
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const m of this.ambientMotes) {
+      const pulse = 0.28 + 0.55 * Math.abs(Math.sin(this.elapsed * 2.1 + m.phase));
+      ctx.fillStyle = this.bankaiActive ? '#fca5a5' : T.weatherColor;
+      ctx.globalAlpha = pulse * 0.6;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Dramatic impact flash on Bankai, crits, Getsuga & boss defeat!
+    if (this.impactFlash > 0.01) {
+      ctx.save();
+      const fg = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.1, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+      fg.addColorStop(0, `rgba(255,255,255,${(this.impactFlash * 0.36).toFixed(2)})`);
+      fg.addColorStop(1, this.bankaiActive ? `rgba(239,68,68,${(this.impactFlash * 0.28).toFixed(2)})` : `rgba(250,204,21,${(this.impactFlash * 0.22).toFixed(2)})`);
+      ctx.fillStyle = fg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+
+    // Cinematic letterbox bars during Shunpo slow-motion counter!
+    if (this.slowMoTimer > 0 && this.phase === 'PLAYING') {
+      const barH = Math.min(34, Math.round(this.slowMoTimer * 95));
+      ctx.fillStyle = 'rgba(0,0,0,0.82)';
+      ctx.fillRect(0, 0, w, barH);
+      ctx.fillRect(0, h - barH, w, barH);
     }
 
     if (this.lightningFlash > 0.01) {
@@ -3104,6 +3482,7 @@ export class Bleach25DEngine {
     cancelAnimationFrame(this.raf);
     window.removeEventListener('keydown', this._kd);
     window.removeEventListener('keyup', this._ku);
+    window.removeEventListener('blur', this._blur);
     this._ro?.disconnect();
     bleachAudio.stopMusic();
   }

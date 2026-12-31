@@ -304,9 +304,9 @@ export function Bleach25DStudio() {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       const k = e.key.toLowerCase();
-      if (k === 'h') setDockOpen((v) => !v);
-      if (k === 'm') setWorldsOpen((v) => !v);
-      if (k === 'escape') setWorldsOpen(false);
+      if (e.code === 'KeyH' || k === 'h') setDockOpen((v) => !v);
+      if (e.code === 'KeyM' || k === 'm' || k === 'ة') setWorldsOpen((v) => !v);
+      if (e.code === 'Escape' || k === 'escape') setWorldsOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

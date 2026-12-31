@@ -312,8 +312,8 @@ export function Bleach3DStudio() {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       const k = e.key.toLowerCase();
-      if (k === 'h') setDockOpen((v) => !v);
-      if (k === 'escape') setAtlasOpen(false);
+      if (e.code === 'KeyH' || k === 'h') setDockOpen((v) => !v);
+      if (e.code === 'Escape' || k === 'escape') setAtlasOpen(false);
     };
     window.addEventListener('keydown', onH);
     return () => window.removeEventListener('keydown', onH);
