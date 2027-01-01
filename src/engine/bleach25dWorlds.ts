@@ -40,12 +40,12 @@ export interface B25WorldTheme {
   difficulty: number; // 1..20
 }
 
-// 60x area compared to original 4200 x 3400 (14,280,000 -> 860,640,000 = 60.27x!)
-export const B25_WORLD_W = 32600;
-export const B25_WORLD_H = 26400;
+// 600x area compared to original 4200 x 3400 (10x bigger than previous 32600 x 26400 expanse!)
+export const B25_WORLD_W = 102000;
+export const B25_WORLD_H = 83000;
 export const B25_HALF_W = B25_WORLD_W / 2;
 export const B25_HALF_H = B25_WORLD_H / 2;
-export const B25_AREA_MULTIPLIER = 60;
+export const B25_AREA_MULTIPLIER = 600;
 
 export const B25_WORLDS: B25WorldTheme[] = [
   {

@@ -28,6 +28,10 @@ export type BleachSfxKind =
   | 'slowMoBlade'
   | 'slowMoRelease'
   | 'emotionalSwell'
+  | 'horseWhistle'
+  | 'hoofbeat'
+  | 'waterSplash'
+  | 'swimStroke'
   | 'victory';
 
 // 20 realm musical tuning profiles (root Hz + pentatonic/modal semitone ratios + timbre)
@@ -383,6 +387,29 @@ class BleachAudioEngine {
         });
         break;
       }
+      case 'horseWhistle': {
+        // Two-note frontier whistle followed by a lively horse whinny shimmer
+        tone('sine', 1320, 1760, 0.14, 0.085, 0);
+        tone('sine', 1760, 2120, 0.2, 0.08, 0.15);
+        tone('triangle', 680, 940, 0.16, 0.045, 0.26);
+        tone('triangle', 940, 520, 0.28, 0.04, 0.4);
+        break;
+      }
+      case 'hoofbeat':
+        tone('triangle', 155, 68, 0.045, 0.055, 0);
+        noise(0.032, 480, 0.04, 0);
+        tone('triangle', 140, 62, 0.04, 0.045, 0.065);
+        break;
+      case 'waterSplash':
+        noise(0.32, 680, 0.2, 0);
+        noise(0.42, 1380, 0.14, 0.03);
+        tone('sine', 210, 82, 0.18, 0.065, 0);
+        tone('sine', 340, 145, 0.14, 0.04, 0.04);
+        break;
+      case 'swimStroke':
+        noise(0.18, 860, 0.08, 0);
+        tone('sine', 260, 165, 0.12, 0.03, 0.015);
+        break;
       case 'victory':
         tone('triangle', 523.25, 523.25, 0.32, 0.1, 0);
         tone('triangle', 659.25, 659.25, 0.32, 0.1, 0.14);

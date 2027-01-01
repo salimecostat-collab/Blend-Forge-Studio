@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   ChevronDown,
   ChevronUp,
   Compass,
   Flame,
   Gamepad2,
+  Gem,
   Globe,
   Heart,
   Keyboard,
+  Map as MapIcon,
+  MessageSquare,
   Music,
   Play,
   RotateCcw,
@@ -25,10 +29,134 @@ import {
 import { ANIME_WORLDS_3D } from '../engine/bleach3dWorlds';
 import { bleachAudio } from '../engine/bleachAudio';
 import { BleachWorldController } from '../engine/bleachEngine';
+import { getHeroAbilityProfile } from '../engine/heroAbilities';
+import { getWorldVillainCommander, villainToPortraitSpec } from '../engine/bleachVillains';
 import { WORLD_RADIUS } from '../engine/bleachWorld';
 import { BleachHudSnapshot } from '../types/bleach';
+import { HeroPortrait } from './HeroPortrait';
 
-function Minimap({ hud }: { hud: BleachHudSnapshot }) {
+type RadarZoomMode = 'close' | 'mid' | 'wide';
+
+function drawHeroRadarMarker(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  headingAngle: number,
+  cameraAngle: number | null,
+  opts: {
+    bankaiActive: boolean;
+    playingAsHero: boolean;
+    isMounted: boolean;
+    pulsePhase: number;
+    large?: boolean;
+    label?: string;
+  },
+) {
+  const s = opts.large ? 1.32 : 1.0;
+  const accent = opts.bankaiActive ? '#fb7185' : opts.playingAsHero ? '#f472b6' : '#22d3ee';
+  const pulse = 0.5 + 0.5 * Math.sin(opts.pulsePhase * 4.5);
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Soft translucent camera / sightline cone for instant facing awareness
+  if (cameraAngle !== null) {
+    ctx.save();
+    ctx.rotate(cameraAngle);
+    const coneGrad = ctx.createRadialGradient(0, 0, 2 * s, 0, -24 * s, 36 * s);
+    coneGrad.addColorStop(0, opts.bankaiActive ? 'rgba(251, 113, 133, 0.34)' : 'rgba(56, 189, 248, 0.32)');
+    coneGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = coneGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 35 * s, -Math.PI * 0.5 - 0.42, -Math.PI * 0.5 + 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Pulsing outer locator halo + precision reticle ticks (prevents hero getting lost among icons!)
+  const ringR = (11.5 + pulse * 3.8) * s;
+  ctx.strokeStyle = opts.bankaiActive
+    ? `rgba(251, 113, 133, ${0.42 + pulse * 0.34})`
+    : `rgba(34, 211, 238, ${0.45 + pulse * 0.36})`;
+  ctx.lineWidth = (opts.large ? 1.9 : 1.4) * 1;
+  ctx.beginPath();
+  ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (opts.large) {
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+    ctx.lineWidth = 1.4;
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 13 * s, Math.sin(a) * 13 * s);
+      ctx.lineTo(Math.cos(a) * 19 * s, Math.sin(a) * 19 * s);
+      ctx.stroke();
+    }
+  }
+
+  // Warm gold saddle ring when riding the Warhorse
+  if (opts.isMounted) {
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.92)';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([3, 2]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 9.2 * s, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // High-contrast crisp directional Hero Arrow (dark obsidian rim + white-cyan core)
+  ctx.save();
+  ctx.rotate(headingAngle);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3.2 * s;
+  ctx.strokeStyle = '#020617';
+  ctx.beginPath();
+  ctx.moveTo(0, -10.5 * s);
+  ctx.lineTo(7.4 * s, 6.8 * s);
+  ctx.lineTo(0, 3.0 * s);
+  ctx.lineTo(-7.4 * s, 6.8 * s);
+  ctx.closePath();
+  ctx.stroke();
+
+  const arrowGrad = ctx.createLinearGradient(0, -10.5 * s, 0, 6.8 * s);
+  arrowGrad.addColorStop(0, '#ffffff');
+  arrowGrad.addColorStop(0.55, accent);
+  arrowGrad.addColorStop(1, opts.bankaiActive ? '#e11d48' : '#0284c7');
+  ctx.fillStyle = arrowGrad;
+  ctx.fill();
+
+  // Bright central diamond jewel inside the hero arrow
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(0, -1.2 * s, 2.0 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Compact HERO badge tag on Tactical World Map
+  if (opts.label) {
+    ctx.font = '900 9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    const tw = ctx.measureText(opts.label).width + 8;
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.roundRect(-tw * 0.5, -24 * s, tw, 13, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(opts.label, 0, -12.5 * s);
+  }
+
+  ctx.restore();
+}
+
+function Minimap({ hud, zoom }: { hud: BleachHudSnapshot; zoom: RadarZoomMode }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -38,7 +166,7 @@ function Minimap({ hud }: { hud: BleachHudSnapshot }) {
     if (!ctx) return;
     const w = c.width;
     const h = c.height;
-    const r = w * 0.46;
+    const r = w * 0.455;
     const cx = w * 0.5;
     const cy = h * 0.5;
 
@@ -48,13 +176,27 @@ function Minimap({ hud }: { hud: BleachHudSnapshot }) {
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.clip();
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.fillStyle = 'rgba(9, 15, 28, 0.94)';
     ctx.fillRect(0, 0, w, h);
 
-    // Scaled radar for the massive 10× open world
-    const scale = r / (WORLD_RADIUS * 0.56);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    // Zoomable radar range so hero movement & landmarks can be tracked up-close or wide!
+    const spanRadius =
+      zoom === 'close'
+        ? Math.min(920, WORLD_RADIUS * 0.085)
+        : zoom === 'wide'
+          ? Math.min(5400, WORLD_RADIUS * 0.48)
+          : Math.min(2200, WORLD_RADIUS * 0.2);
+    const scale = r / spanRadius;
+
+    // Crosshair axes & subtle range rings centered on hero
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
     ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - r, cy);
+    ctx.lineTo(cx + r, cy);
+    ctx.moveTo(cx, cy - r);
+    ctx.lineTo(cx, cy + r);
+    ctx.stroke();
     for (const rr of [0.35, 0.7]) {
       ctx.beginPath();
       ctx.arc(cx, cy, r * rr, 0, Math.PI * 2);
@@ -68,6 +210,94 @@ function Minimap({ hud }: { hud: BleachHudSnapshot }) {
     ctx.arc(ox, oz, 32 * scale, 0, Math.PI * 2);
     ctx.stroke();
 
+    // Grand Winding River (swim or cross on horseback!)
+    if (hud.mapRiverPoints.length >= 2) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(14, 165, 233, 0.56)';
+      ctx.lineWidth = Math.max(5, hud.mapRiverHalfWidth * 2 * scale);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      hud.mapRiverPoints.forEach((pt, idx) => {
+        const rx = cx + (pt.x - hud.playerX) * scale;
+        const rz = cy + (pt.z - hud.playerZ) * scale;
+        if (idx === 0) ctx.moveTo(rx, rz);
+        else ctx.lineTo(rx, rz);
+      });
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Scenic lakes & solid wooden bridges
+    for (const lk of hud.mapLakes) {
+      const lx = cx + (lk.x - hud.playerX) * scale;
+      const lz = cy + (lk.z - hud.playerZ) * scale;
+      const lr = Math.max(4, lk.radius * scale);
+      if (Math.hypot(lx - cx, lz - cy) > r + lr) continue;
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.46)';
+      ctx.beginPath();
+      ctx.arc(lx, lz, lr, 0, Math.PI * 2);
+      ctx.fill();
+      if (lk.hasBridge) {
+        ctx.save();
+        ctx.translate(lx, lz);
+        ctx.rotate(-lk.bridgeRot);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(-2.2, -lr * 1.15, 4.4, lr * 2.3);
+        ctx.restore();
+      }
+    }
+
+    // Village houses & teahouses
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.65)';
+    for (const hs of hud.mapHouses) {
+      const hx = cx + (hs.x - hud.playerX) * scale;
+      const hz = cy + (hs.z - hud.playerZ) * scale;
+      if (Math.hypot(hx - cx, hz - cy) > r - 3) continue;
+      ctx.fillRect(hx - 1.5, hz - 1.5, 3, 3);
+    }
+
+    // Live cyan breadcrumb tracking wake behind the hero
+    if (hud.playerTrail.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.52)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([2.5, 3]);
+      ctx.beginPath();
+      hud.playerTrail.forEach((pt, idx) => {
+        const tx = cx + (pt.x - hud.playerX) * scale;
+        const tz = cy + (pt.z - hud.playerZ) * scale;
+        if (idx === 0) ctx.moveTo(tx, tz);
+        else ctx.lineTo(tx, tz);
+      });
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Dashed golden journey trail toward active story target
+    if (hud.storyTargetX !== 0 || hud.storyTargetZ !== 0) {
+      const tx = cx + (hud.storyTargetX - hud.playerX) * scale;
+      const tz = cy + (hud.storyTargetZ - hud.playerZ) * scale;
+      const td = Math.hypot(tx - cx, tz - cy);
+      if (td > 6) {
+        const clampedX = td > r - 10 ? cx + ((tx - cx) / td) * (r - 10) : tx;
+        const clampedZ = td > r - 10 ? cy + ((tz - cy) / td) * (r - 10) : tz;
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(clampedX, clampedZ);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     for (const ent of hud.minimapEntities) {
       const ex = cx + (ent.x - hud.playerX) * scale;
       const ez = cy + (ent.z - hud.playerZ) * scale;
@@ -75,19 +305,32 @@ function Minimap({ hud }: { hud: BleachHudSnapshot }) {
       const px = d > r - 8 ? cx + ((ex - cx) / d) * (r - 8) : ex;
       const pz = d > r - 8 ? cy + ((ez - cy) / d) * (r - 8) : ez;
 
+      if (ent.kind === 'waypoint') {
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(px, pz, 7.6, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       ctx.fillStyle = ent.color;
       ctx.beginPath();
       if (ent.kind === 'friend_trapped' || ent.kind === 'hero_ally' || ent.kind === 'hero_rival' || ent.kind === 'portal') {
         ctx.arc(px, pz, ent.kind === 'portal' ? 5.6 : 5.2, 0, Math.PI * 2);
+      } else if (ent.kind === 'informant') {
+        ctx.arc(px, pz, 5.1, 0, Math.PI * 2);
+      } else if (ent.kind === 'waypoint') {
+        ctx.arc(px, pz, 5.4, 0, Math.PI * 2);
       } else if (ent.kind === 'friend_freed') {
         ctx.arc(px, pz, 3.8, 0, Math.PI * 2);
       } else if (ent.kind === 'boss') {
         ctx.arc(px, pz, 4.8, 0, Math.PI * 2);
-      } else if (ent.kind === 'puzzle') {
-        ctx.moveTo(px, pz - 3.8);
-        ctx.lineTo(px + 3.4, pz);
-        ctx.lineTo(px, pz + 3.8);
-        ctx.lineTo(px - 3.4, pz);
+      } else if (ent.kind === 'puzzle' || ent.kind === 'chest') {
+        const s = ent.kind === 'chest' ? 4.1 : 3.6;
+        ctx.moveTo(px, pz - s);
+        ctx.lineTo(px + s * 0.9, pz);
+        ctx.lineTo(px, pz + s);
+        ctx.lineTo(px - s * 0.9, pz);
         ctx.closePath();
       } else if (ent.kind === 'orb') {
         ctx.arc(px, pz, 1.9, 0, Math.PI * 2);
@@ -96,49 +339,395 @@ function Minimap({ hud }: { hud: BleachHudSnapshot }) {
       }
       ctx.fill();
 
-      if (ent.label && (ent.kind === 'friend_trapped' || ent.kind === 'hero_ally' || ent.kind === 'hero_rival' || ent.kind === 'portal')) {
-        ctx.fillStyle = '#09090b';
-        ctx.font = '800 8px sans-serif';
+      if (
+        ent.label &&
+        (ent.kind === 'friend_trapped' ||
+          ent.kind === 'hero_ally' ||
+          ent.kind === 'hero_rival' ||
+          ent.kind === 'portal' ||
+          ent.kind === 'boss' ||
+          ent.kind === 'informant' ||
+          ent.kind === 'waypoint')
+      ) {
+        ctx.fillStyle = ent.kind === 'boss' ? '#fef08a' : '#09090b';
+        ctx.font = '900 8.5px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(ent.label, px, pz + 0.5);
       }
     }
 
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(-hud.playerYaw);
-    ctx.fillStyle = hud.bankaiActive ? '#ef4444' : '#facc15';
-    ctx.beginPath();
-    ctx.moveTo(0, -7.5);
-    ctx.lineTo(5, 5.5);
-    ctx.lineTo(0, 2.5);
-    ctx.lineTo(-5, 5.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+    // Dismounted Warhorse tracker marker so you never lose your steed
+    if (!hud.isMounted) {
+      const hx = cx + (hud.horseX - hud.playerX) * scale;
+      const hz = cy + (hud.horseZ - hud.playerZ) * scale;
+      const hd = Math.hypot(hx - cx, hz - cy);
+      const px = hd > r - 8 ? cx + ((hx - cx) / hd) * (r - 8) : hx;
+      const pz = hd > r - 8 ? cy + ((hz - cy) / hd) * (r - 8) : hz;
+      ctx.fillStyle = '#f59e0b';
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(px, pz, 4.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#09090b';
+      ctx.font = '900 7.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('H', px, pz + 0.5);
+    }
+
+    // Signature High-Contrast Hero Locator Marker drawn LAST so nothing overlaps it!
+    drawHeroRadarMarker(ctx, cx, cy, -hud.playerYaw, -hud.cameraYaw, {
+      bankaiActive: hud.bankaiActive,
+      playingAsHero: hud.playingAsHero,
+      isMounted: hud.isMounted,
+      pulsePhase: hud.elapsedSec,
+    });
 
     ctx.restore();
 
-    ctx.strokeStyle = hud.bankaiActive ? 'rgba(239, 68, 68, 0.75)' : 'rgba(226, 232, 240, 0.38)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = hud.bankaiActive ? 'rgba(251, 113, 133, 0.85)' : 'rgba(34, 211, 238, 0.55)';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = '#fde047';
-    ctx.font = '800 10px sans-serif';
+    // Cardinal compass ticks (N / E / S / W) around bezel
+    ctx.font = '800 9px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('N', cx, 11);
-  }, [hud]);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('N', cx, cy - r + 6);
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.72)';
+    ctx.fillText('S', cx, cy + r - 6);
+    ctx.fillText('E', cx + r - 6, cy);
+    ctx.fillText('W', cx - r + 6, cy);
+  }, [hud, zoom]);
 
   return (
     <canvas
       ref={ref}
-      width={156}
-      height={156}
-      style={{ width: 126, height: 126 }}
-      className="rounded-full shadow-xl"
+      width={168}
+      height={168}
+      style={{ width: 132, height: 132 }}
+      className="rounded-full shadow-2xl"
+    />
+  );
+}
+
+const WEAPONS_3D_LIST = [
+  { id: 0, label: 'Zangetsu', color: '#38bdf8' },
+  { id: 1, label: 'Twin Tensa', color: '#f43f5e' },
+  { id: 2, label: 'Senbonzakura', color: '#f472b6' },
+  { id: 3, label: 'Hyorinmaru', color: '#22d3ee' },
+] as const;
+
+function TacticalMap3D({
+  hud,
+  onWarp,
+}: {
+  hud: BleachHudSnapshot;
+  onWarp: (wx: number, wz: number) => void;
+}) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  const mapExtent = WORLD_RADIUS * 0.96;
+
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    const w = c.width;
+    const h = c.height;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const scale = (Math.min(w, h) * 0.45) / mapExtent;
+
+    ctx.fillStyle = '#09121e';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle coordinate grid
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+    ctx.lineWidth = 1;
+    const step = 1200 * scale;
+    for (let g = -6; g <= 6; g++) {
+      ctx.beginPath();
+      ctx.moveTo(cx + g * step, 0);
+      ctx.lineTo(cx + g * step, h);
+      ctx.moveTo(0, cy + g * step);
+      ctx.lineTo(w, cy + g * step);
+      ctx.stroke();
+    }
+
+    // World boundary circle
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, mapExtent * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Central shrine plaza ring
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(8, 38 * scale), 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Roads to shrines
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.16)';
+    ctx.lineWidth = 3;
+    for (const ent of hud.minimapEntities) {
+      if (ent.kind === 'friend_trapped' || ent.kind === 'friend_freed') {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + ent.x * scale, cy + ent.z * scale);
+        ctx.stroke();
+      }
+    }
+
+    // Grand Winding River across the continent (cross by swimming or horseback)
+    if (hud.mapRiverPoints.length >= 2) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(182, 146, 98, 0.36)';
+      ctx.lineWidth = Math.max(10, hud.mapRiverHalfWidth * 2 * scale + 4);
+      ctx.beginPath();
+      hud.mapRiverPoints.forEach((pt, idx) => {
+        const rx = cx + pt.x * scale;
+        const rz = cy + pt.z * scale;
+        if (idx === 0) ctx.moveTo(rx, rz);
+        else ctx.lineTo(rx, rz);
+      });
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(14, 165, 233, 0.56)';
+      ctx.lineWidth = Math.max(7, hud.mapRiverHalfWidth * 2 * scale);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.5)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const midPt = hud.mapRiverPoints[Math.floor(hud.mapRiverPoints.length * 0.5)];
+      if (midPt) {
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.94)';
+        ctx.font = '700 9.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(hud.mapRiverName ?? 'Grand Karakura River', cx + midPt.x * scale, cy + midPt.z * scale - 7);
+      }
+      ctx.restore();
+    }
+
+    // Lakes & Solid Wooden Bridges
+    for (const lk of hud.mapLakes) {
+      const lx = cx + lk.x * scale;
+      const lz = cy + lk.z * scale;
+      const lr = Math.max(6, lk.radius * scale);
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.42)';
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.65)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(lx, lz, lr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (lk.hasBridge) {
+        ctx.save();
+        ctx.translate(lx, lz);
+        ctx.rotate(-lk.bridgeRot);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(-3, -lr * 1.15, 6, lr * 2.3);
+        ctx.restore();
+      }
+      if (lk.name) {
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.92)';
+        ctx.font = '700 9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(lk.name, lx, lz + lr + 3);
+      }
+    }
+
+    // Villages, Houses & Teahouses
+    ctx.fillStyle = 'rgba(241, 245, 249, 0.72)';
+    for (const hs of hud.mapHouses) {
+      const hx = cx + hs.x * scale;
+      const hz = cy + hs.z * scale;
+      ctx.fillRect(hx - 2, hz - 2, 4, 4);
+    }
+
+    // Dashed Golden Journey Route connecting story chapters
+    if (hud.storyRoutePoints.length >= 2) {
+      ctx.save();
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      hud.storyRoutePoints.forEach((pt, idx) => {
+        const rx = cx + pt.x * scale;
+        const rz = cy + pt.z * scale;
+        if (idx === 0) ctx.moveTo(rx, rz);
+        else ctx.lineTo(rx, rz);
+      });
+      ctx.stroke();
+      ctx.restore();
+
+      for (const pt of hud.storyRoutePoints) {
+        const rx = cx + pt.x * scale;
+        const rz = cy + pt.z * scale;
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.9)';
+        ctx.beginPath();
+        ctx.arc(rx, rz, 3, 0, Math.PI * 2);
+        ctx.fill();
+        if (pt.label) {
+          ctx.fillStyle = '#fde68a';
+          ctx.font = '700 8.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.fillText(pt.label, rx, rz - 6);
+        }
+      }
+    }
+
+    // Guide line from player to active story target
+    if (hud.storyTargetX !== 0 || hud.storyTargetZ !== 0) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx + hud.playerX * scale, cy + hud.playerZ * scale);
+      ctx.lineTo(cx + hud.storyTargetX * scale, cy + hud.storyTargetZ * scale);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Entities: Treasures, Friends, Informants, Waypoint, Portal, Enemies, Boss
+    for (const ent of hud.minimapEntities) {
+      const px = cx + ent.x * scale;
+      const pz = cy + ent.z * scale;
+      if (ent.kind === 'waypoint') {
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.9)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, pz, 11, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = ent.color;
+      ctx.beginPath();
+      if (ent.kind === 'chest') {
+        ctx.moveTo(px, pz - 5.5);
+        ctx.lineTo(px + 5, pz);
+        ctx.lineTo(px, pz + 5.5);
+        ctx.lineTo(px - 5, pz);
+        ctx.closePath();
+        ctx.fill();
+      } else if (
+        ent.kind === 'friend_trapped' ||
+        ent.kind === 'friend_freed' ||
+        ent.kind === 'hero_ally' ||
+        ent.kind === 'hero_rival' ||
+        ent.kind === 'portal' ||
+        ent.kind === 'boss' ||
+        ent.kind === 'informant' ||
+        ent.kind === 'waypoint'
+      ) {
+        if (ent.kind === 'hero_ally' || ent.kind === 'hero_rival') {
+          ctx.strokeStyle = ent.kind === 'hero_ally' ? 'rgba(74, 222, 128, 0.85)' : 'rgba(248, 113, 113, 0.85)';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(px, pz, 9.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = ent.color;
+        ctx.beginPath();
+        ctx.arc(px, pz, ent.kind === 'boss' || ent.kind === 'waypoint' ? 7 : 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        if (ent.label) {
+          ctx.fillStyle = ent.kind === 'boss' ? '#fef08a' : '#09090b';
+          ctx.font = '900 9px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(ent.label, px, pz + 0.5);
+        }
+      } else if (ent.kind === 'hollow') {
+        ctx.arc(px, pz, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (ent.kind === 'puzzle') {
+        ctx.arc(px, pz, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Hero's recent breadcrumb tracking wake on Tactical World Map
+    if (hud.playerTrail.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      hud.playerTrail.forEach((pt, idx) => {
+        const tx = cx + pt.x * scale;
+        const tz = cy + pt.z * scale;
+        if (idx === 0) ctx.moveTo(tx, tz);
+        else ctx.lineTo(tx, tz);
+      });
+      ctx.lineTo(cx + hud.playerX * scale, cy + hud.playerZ * scale);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Dismounted Warhorse Marker
+    if (!hud.isMounted) {
+      const hx = cx + hud.horseX * scale;
+      const hz = cy + hud.horseZ * scale;
+      ctx.fillStyle = '#f59e0b';
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(hx, hz, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#09090b';
+      ctx.font = '900 8px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('H', hx, hz + 0.5);
+    }
+
+    // Signature High-Contrast Hero Locator Cursor (always unmistakable at a glance!)
+    const plx = cx + hud.playerX * scale;
+    const plz = cy + hud.playerZ * scale;
+    drawHeroRadarMarker(ctx, plx, plz, -hud.playerYaw, -hud.cameraYaw, {
+      bankaiActive: hud.bankaiActive,
+      playingAsHero: hud.playingAsHero,
+      isMounted: hud.isMounted,
+      pulsePhase: hud.elapsedSec,
+      large: true,
+      label: hud.playingAsHero ? 'HERO' : 'YOU',
+    });
+  }, [hud, mapExtent]);
+
+  return (
+    <canvas
+      ref={ref}
+      width={540}
+      height={540}
+      onClick={(e) => {
+        const c = ref.current;
+        if (!c) return;
+        const rect = c.getBoundingClientRect();
+        const sx = ((e.clientX - rect.left) / rect.width) * c.width;
+        const sy = ((e.clientY - rect.top) / rect.height) * c.height;
+        const scale = (Math.min(c.width, c.height) * 0.45) / mapExtent;
+        const wx = (sx - c.width * 0.5) / scale;
+        const wz = (sy - c.height * 0.5) / scale;
+        onWarp(wx, wz);
+      }}
+      className="w-full max-w-[520px] aspect-square rounded-xl border border-slate-700 cursor-crosshair shadow-inner mx-auto block"
+      title="Click anywhere on map to Shunpo Warp!"
     />
   );
 }
@@ -220,6 +809,40 @@ const INITIAL_HUD: BleachHudSnapshot = {
   heroHpPct: 1,
   heroAlive: true,
   heroAccent: ANIME_WORLDS_3D[0].hero.accentColor,
+  heroSpec: ANIME_WORLDS_3D[0].hero,
+  heroBioLine: getHeroAbilityProfile(ANIME_WORLDS_3D[0]).bioLine,
+  heroMeleeName: getHeroAbilityProfile(ANIME_WORLDS_3D[0]).meleeName,
+  heroBlastName: getHeroAbilityProfile(ANIME_WORLDS_3D[0]).blastName,
+  heroUltimateName: getHeroAbilityProfile(ANIME_WORLDS_3D[0]).ultimateName,
+  playingAsHero: false,
+  activePlayerName: 'Ichigo Kurosaki',
+  activeMeleeName: 'Zangetsu Slash',
+  activeBlastName: 'Getsuga Tensho',
+  activeUltimateName: 'Bankai: Tensa Zangetsu',
+  activeDashName: 'Shunpo Flash Step',
+  activeAccentColor: '#f59e0b',
+  weaponIndex: 0,
+  weaponName: 'Zangetsu Cleaver',
+  weaponLevel: 1,
+  weaponColor: '#38bdf8',
+  treasuresFound: 0,
+  totalTreasures: 44,
+  mapRevealed: false,
+  mapLakes: [],
+  mapRiverPoints: [],
+  mapRiverHalfWidth: 52,
+  mapRiverName: 'Grand Karakura River',
+  mapHouses: [],
+  worldIntroVisible: false,
+  villainSpec: villainToPortraitSpec(getWorldVillainCommander(0)),
+  villainName: getWorldVillainCommander(0).name,
+  villainTitle: getWorldVillainCommander(0).title,
+  villainArc: getWorldVillainCommander(0).arc,
+  villainAttack: getWorldVillainCommander(0).signatureAttack,
+  villainAlive: true,
+  villainHpPct: 1,
+  villainEnraged: false,
+  villainLeadingCount: 28,
   hp: 140,
   maxHp: 140,
   reiatsu: 100,
@@ -244,6 +867,9 @@ const INITIAL_HUD: BleachHudSnapshot = {
   playerZ: 18,
   playerYaw: 0,
   cameraYaw: 0,
+  playerTrail: [],
+  horseX: -6.5,
+  horseZ: 18,
   comboCount: 0,
   lockTargetName: null,
   lockTargetHpPct: 0,
@@ -264,11 +890,22 @@ const INITIAL_HUD: BleachHudSnapshot = {
   toastText: null,
   toastSub: null,
   isGliding: false,
+  isMounted: false,
+  isGalloping: false,
+  horseStamina: 100,
   isLocked: false,
   timeOfDay: 0.24,
   friends: [],
   minimapEntities: [],
   elapsedSec: 0,
+  chapterNumber: 1,
+  chapterTitle: 'Echoes at the Crossroads',
+  storyObjective: 'Speak with Watchman Kenji (Press F) to learn the first lead',
+  storyDirectionHint: 'NE · 18m',
+  storyTargetX: 14,
+  storyTargetZ: 6,
+  storyRoutePoints: [],
+  activeDialogue: null,
 };
 
 export function Bleach3DStudio() {
@@ -279,6 +916,8 @@ export function Bleach3DStudio() {
   const [musicOn, setMusicOn] = useState(true);
   const [dockOpen, setDockOpen] = useState(true);
   const [atlasOpen, setAtlasOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [radarZoom, setRadarZoom] = useState<RadarZoomMode>('close');
   const [atlasFilter, setAtlasFilter] = useState<'all' | 'ally' | 'rival' | 'cleared'>('all');
   const [hud, setHud] = useState<BleachHudSnapshot>(INITIAL_HUD);
 
@@ -313,7 +952,11 @@ export function Bleach3DStudio() {
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       const k = e.key.toLowerCase();
       if (e.code === 'KeyH' || k === 'h') setDockOpen((v) => !v);
-      if (e.code === 'Escape' || k === 'escape') setAtlasOpen(false);
+      if (e.code === 'KeyU' || k === 'u') setMapOpen((v) => !v);
+      if (e.code === 'Escape' || k === 'escape') {
+        setAtlasOpen(false);
+        setMapOpen(false);
+      }
     };
     window.addEventListener('keydown', onH);
     return () => window.removeEventListener('keydown', onH);
@@ -465,6 +1108,86 @@ export function Bleach3DStudio() {
         </div>
       )}
 
+      {/* World Start Hero VS Bleach Villain Commander Spotlight Card */}
+      {hud.worldIntroVisible && hud.phase === 'PLAYING' && !atlasOpen && (
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 px-4 pointer-events-auto">
+          <div
+            className="w-[min(650px,94vw)] bg-slate-950/95 rounded-2xl p-4 shadow-2xl border flex items-center gap-4"
+            style={{
+              borderColor: hud.heroAccent,
+              boxShadow: `0 18px 46px rgba(0,0,0,0.75), 0 0 36px ${hud.heroAccent}38`,
+            }}
+          >
+            <HeroPortrait hero={hud.heroSpec} size={90} />
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-amber-300 truncate">
+                  World {hud.worldIndex + 1} · {hud.worldSeries}
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase shrink-0 ${
+                    hud.heroRole === 'ally'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                      : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                  }`}
+                >
+                  {hud.heroRole}
+                </span>
+              </div>
+              <div className="text-[18px] font-black text-white leading-tight mt-0.5 truncate">
+                {hud.heroName}
+              </div>
+              <div className="text-[10.5px] font-semibold text-sky-300 truncate">{hud.heroTitle}</div>
+              <p className="text-[10.5px] text-slate-300 leading-snug mt-1 line-clamp-2">
+                {hud.heroBioLine}
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1 text-[9px] font-semibold">
+                <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">
+                  J · {hud.heroMeleeName}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-sky-500/50 text-sky-300">
+                  K · {hud.heroBlastName}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-amber-500/50 text-amber-300">
+                  V · {hud.heroUltimateName}
+                </span>
+              </div>
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    ctrlRef.current?.togglePlayableHero(true);
+                    ctrlRef.current?.dismissWorldIntro();
+                  }}
+                  className="px-3 py-1 rounded-md text-[10.5px] font-extrabold text-slate-950 transition-transform hover:scale-[1.03]"
+                  style={{ backgroundColor: hud.heroAccent }}
+                >
+                  Play as {hud.heroName.split(' ')[0]} (C)
+                </button>
+                <button
+                  onClick={() => ctrlRef.current?.dismissWorldIntro()}
+                  className="px-3 py-1 rounded-md text-[10.5px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200"
+                >
+                  Continue
+                </button>
+              </div>
+            </div>
+            {/* VS Bleach Villain Commander Panel */}
+            <div className="hidden sm:flex flex-col items-center shrink-0 pl-3 border-l border-rose-500/35">
+              <span className="text-[9px] font-black tracking-[0.2em] text-rose-400 uppercase mb-1">
+                VS LEADER
+              </span>
+              <HeroPortrait hero={hud.villainSpec} size={74} className="!border-rose-500" />
+              <div className="text-[11px] font-extrabold text-rose-200 mt-1 max-w-[110px] truncate text-center">
+                {hud.villainName.split(' ')[0]}
+              </div>
+              <div className="text-[8.5px] text-rose-400/90 max-w-[112px] truncate text-center">
+                {hud.villainArc}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top-Left HUD */}
       <div className="absolute top-3 left-3 z-10 pointer-events-none flex flex-col gap-2 max-w-[290px]">
         <div className="bg-slate-950/88 border border-slate-700/80 rounded-lg px-3.5 py-2.5 shadow-lg">
@@ -480,24 +1203,54 @@ export function Bleach3DStudio() {
           <div className="text-[10.5px] text-slate-300 mt-0.5 font-mono-tabular">
             Friends {hud.rescuedCount}/{hud.totalFriends} · Seals {hud.puzzlesSolved}/{hud.totalPuzzles} · Orbs {hud.soulOrbs}
           </div>
+          <div className="text-[10px] text-amber-300/95 mt-0.5 font-mono-tabular flex items-center gap-1.5">
+            <Gem className="w-3 h-3 shrink-0" />
+            <span>Treasures {hud.treasuresFound}/{hud.totalTreasures} · Lakes {hud.mapLakes.length} · Houses {hud.mapHouses.length}</span>
+          </div>
           <div className="text-[10px] text-slate-400 mt-0.5 font-mono-tabular">
             Cleared {hud.clearedWorldIndices.length}/{hud.totalWorlds} · {hud.score.toLocaleString()} pts
             {hud.gamepadConnected ? ' · Pad' : ''}
           </div>
 
-          {/* Series Hero Status Line */}
+          {/* Active Hero & Companion Switch Line */}
           <div className="mt-2 pt-1.5 border-t border-slate-800/90 flex items-center justify-between gap-2 text-[10.5px]">
-            <span className="truncate font-semibold text-slate-200">{hud.heroName}</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <HeroPortrait
+                hero={
+                  hud.playingAsHero
+                    ? hud.heroSpec
+                    : {
+                        ...hud.heroSpec,
+                        name: 'Ichigo Kurosaki',
+                        accentColor: '#f59e0b',
+                        energyColor: '#38bdf8',
+                        role: 'ally',
+                      }
+                }
+                size={32}
+                className="!rounded-md"
+              />
+              <div className="min-w-0">
+                <div className="truncate font-bold text-white leading-tight">
+                  {hud.playingAsHero ? hud.heroName : 'Ichigo Kurosaki'}
+                </div>
+                <div className="truncate text-[9px] text-amber-300">
+                  Press C: {hud.playingAsHero ? 'Switch to Ichigo' : `Play ${hud.heroName.split(' ')[0]}`}
+                </div>
+              </div>
+            </div>
             <span
               className={`px-1.5 py-0.5 rounded font-bold text-[9.5px] tracking-wide uppercase shrink-0 ${
-                hud.heroRole === 'ally'
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                  : hud.heroAlive
-                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                    : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                hud.playingAsHero
+                  ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                  : hud.heroRole === 'ally'
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                    : hud.heroAlive
+                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
               }`}
             >
-              {hud.heroRole === 'ally' ? 'Ally' : hud.heroAlive ? 'Rival Duel' : 'Defeated'}
+              {hud.playingAsHero ? 'Playing' : hud.heroRole === 'ally' ? 'Ally' : hud.heroAlive ? 'Rival Duel' : 'Defeated'}
             </span>
           </div>
 
@@ -568,6 +1321,26 @@ export function Bleach3DStudio() {
                   {hud.bankaiActive ? `${hud.bankaiTimeLeft}s` : hud.bankaiCharge >= 100 ? 'READY' : `${hud.bankaiCharge}%`}
                 </span>
               </div>
+
+              {/* Horse Stamina & Gallop Bar when Mounted */}
+              {hud.isMounted && (
+                <div className="flex items-center gap-2 pt-0.5 border-t border-slate-800/80">
+                  <span className="text-[9.5px] font-extrabold text-yellow-300 w-7">HR</span>
+                  <div className="flex-1 h-2 bg-slate-900 border border-yellow-600/70 rounded-sm overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-100 ${
+                        hud.isGalloping
+                          ? 'bg-gradient-to-r from-amber-500 to-yellow-300'
+                          : 'bg-amber-600/90'
+                      }`}
+                      style={{ width: `${hud.horseStamina}%` }}
+                    />
+                  </div>
+                  <span className="text-[9.5px] font-mono-tabular text-yellow-200 w-12 text-right">
+                    {hud.isGalloping ? 'GALLOP' : `${hud.horseStamina}%`}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -607,37 +1380,133 @@ export function Bleach3DStudio() {
             </div>
           </div>
         )}
-      </div>
 
-      {/* Top-Center Boss / Rival Health Bar */}
-      {hud.bossName && hud.phase === 'PLAYING' && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 w-[min(430px,62vw)] pointer-events-none">
-          <div className="bg-slate-950/92 border border-rose-500/70 rounded-lg px-4 py-2 shadow-2xl">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-extrabold tracking-wide uppercase text-rose-300 truncate">
-                {hud.bossName}
-                {hud.bossEnraged ? <span className="text-red-400 ml-1.5">· ENRAGED</span> : null}
+        {/* 4-Weapon Zanpakuto Switcher Bar */}
+        {hud.phase === 'PLAYING' && (
+          <div className="bg-slate-950/88 border border-slate-700/80 rounded-lg px-2.5 py-2 pointer-events-auto shadow-lg">
+            <div className="flex items-center justify-between text-[9.5px] mb-1.5">
+              <span className="font-bold text-slate-200 truncate">
+                {hud.weaponName}
               </span>
-              <span className="font-mono-tabular text-slate-200 ml-2">
-                {Math.round(hud.bossHpPct * 100)}%
+              <span className="font-mono-tabular px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">
+                Lv.{hud.weaponLevel}
               </span>
             </div>
-            <div className="h-2.5 bg-slate-900 border border-rose-900/80 rounded-sm overflow-hidden mt-1">
-              <div
-                className="h-full bg-gradient-to-r from-red-700 via-rose-500 to-amber-400 transition-all duration-100"
-                style={{ width: `${hud.bossHpPct * 100}%` }}
-              />
+            <div className="grid grid-cols-4 gap-1">
+              {WEAPONS_3D_LIST.map((w) => {
+                const active = hud.weaponIndex === w.id;
+                return (
+                  <button
+                    key={w.id}
+                    onClick={() => ctrlRef.current?.selectWeapon(w.id)}
+                    className={`px-1.5 py-1 rounded text-[9px] font-bold truncate border transition-colors ${
+                      active
+                        ? 'bg-slate-800 text-white'
+                        : 'bg-slate-900/85 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                    style={active ? { borderColor: w.color, color: w.color } : undefined}
+                    title={`${w.label} (${w.id + 1})`}
+                  >
+                    {w.id + 1}. {w.label.split(' ')[0]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Top-Center RDR-Style Chapter & Journey Compass Banner */}
+      {hud.phase === 'PLAYING' && !hud.bossName && !hud.worldIntroVisible && !hud.activeDialogue && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 w-[min(490px,64vw)] pointer-events-auto">
+          <div className="bg-slate-950/90 border border-amber-400/55 rounded-xl px-3.5 py-2 shadow-xl flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-300">
+                <BookOpen className="w-3 h-3 shrink-0" />
+                <span className="truncate">Ch. {hud.chapterNumber}/4 · {hud.chapterTitle}</span>
+              </div>
+              <div className="text-[11px] font-medium text-slate-100 truncate mt-0.5">
+                {hud.storyObjective}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="px-2 py-1 rounded bg-slate-900 border border-amber-500/45 text-[10px] font-mono-tabular font-bold text-amber-200 flex items-center gap-1">
+                <Compass className="w-3 h-3 text-amber-300" />
+                {hud.storyDirectionHint}
+              </span>
+              <button
+                onClick={() => setMapOpen(true)}
+                className="px-2 py-1 rounded bg-sky-700/90 hover:bg-sky-600 text-[10px] font-bold text-white"
+              >
+                Map (U)
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Top-Right Minimap & Next Friend Compass */}
+      {/* Top-Center Boss / Bleach Villain Commander Health Bar */}
+      {hud.bossName && hud.phase === 'PLAYING' && !hud.worldIntroVisible && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 w-[min(480px,68vw)] pointer-events-none">
+          <div className="bg-slate-950/94 border border-rose-500/75 rounded-xl px-3.5 py-2 shadow-2xl flex items-center gap-3">
+            {hud.bossName === hud.villainName && (
+              <HeroPortrait hero={hud.villainSpec} size={42} className="!rounded-lg !border-rose-500" />
+            )}
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-extrabold tracking-wide uppercase text-rose-300 truncate">
+                  {hud.bossName}
+                  {hud.bossEnraged ? <span className="text-red-400 ml-1.5">· ENRAGED</span> : null}
+                </span>
+                <span className="font-mono-tabular text-slate-200 ml-2">
+                  {Math.round(hud.bossHpPct * 100)}%
+                </span>
+              </div>
+              {hud.bossName === hud.villainName && (
+                <div className="text-[9.5px] text-amber-300/95 truncate">
+                  {hud.villainTitle} · Leading {hud.villainLeadingCount} enemies · {hud.villainAttack}
+                </div>
+              )}
+              <div className="h-2.5 bg-slate-900 border border-rose-900/80 rounded-sm overflow-hidden mt-1">
+                <div
+                  className="h-full bg-gradient-to-r from-red-700 via-rose-500 to-amber-400 transition-all duration-100"
+                  style={{ width: `${hud.bossHpPct * 100}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Top-Right Minimap, Radar Zoom, Tactical Map Button & Next Friend Compass */}
       {hud.phase !== 'TITLE' && (
-        <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-1.5 pointer-events-none">
-          <Minimap hud={hud} />
+        <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-1.5">
+          <div
+            onClick={() => setMapOpen(true)}
+            className="cursor-pointer hover:scale-[1.03] transition-transform"
+            title="Click to open Interactive Tactical World Map (U)"
+          >
+            <Minimap hud={hud} zoom={radarZoom} />
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() =>
+                setRadarZoom((z) => (z === 'close' ? 'mid' : z === 'mid' ? 'wide' : 'close'))
+              }
+              className="bg-slate-950/90 hover:bg-slate-800 border border-cyan-500/50 rounded-md px-2 py-1 text-[10px] text-cyan-300 font-bold whitespace-nowrap shrink-0 shadow-lg"
+              title="Toggle Radar Zoom"
+            >
+              {radarZoom === 'close' ? 'Zoom 2×' : radarZoom === 'mid' ? 'Zoom 1×' : 'Wide'}
+            </button>
+            <button
+              onClick={() => setMapOpen(true)}
+              className="bg-slate-950/90 hover:bg-slate-800 border border-sky-500/55 rounded-md px-2.5 py-1 text-[10px] text-sky-300 font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-lg"
+            >
+              <MapIcon className="w-3 h-3" /> Map (U)
+            </button>
+          </div>
           {nearestFriend && (
-            <div className="bg-slate-950/88 border border-slate-700/75 rounded-md px-2.5 py-1 text-[10px] text-slate-200 flex items-center gap-1.5 font-mono-tabular">
+            <div className="bg-slate-950/88 border border-slate-700/75 rounded-md px-2.5 py-1 text-[10px] text-slate-200 flex items-center gap-1.5 font-mono-tabular pointer-events-none">
               <Compass className="w-3 h-3 text-amber-300" />
               <span>
                 {nearestFriend.name.split(' ')[0]} · {nearestFriend.distance}m
@@ -648,7 +1517,7 @@ export function Bleach3DStudio() {
       )}
 
       {/* Center Toast Callout */}
-      {hud.toastText && hud.phase === 'PLAYING' && (
+      {hud.toastText && hud.phase === 'PLAYING' && !hud.worldIntroVisible && (
         <div className="absolute top-20 inset-x-0 flex flex-col items-center pointer-events-none z-10 px-4">
           <div
             className={`bg-slate-950/92 border rounded-lg px-5 py-2.5 text-center shadow-2xl ${
@@ -669,24 +1538,117 @@ export function Bleach3DStudio() {
         </div>
       )}
 
+      {/* Interactive Written NPC Dialogue Panel */}
+      {hud.activeDialogue && hud.phase === 'PLAYING' && (
+        <div className="absolute bottom-20 inset-x-0 flex justify-center z-30 px-4 pointer-events-auto">
+          <div className="w-[min(640px,94vw)] bg-slate-950/96 border-2 border-amber-400/80 rounded-2xl p-4 shadow-2xl">
+            <div className="flex items-start gap-3.5">
+              <HeroPortrait hero={hud.activeDialogue.portraitSpec} size={68} className="!rounded-xl shrink-0" />
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[9.5px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40">
+                        Chapter {hud.activeDialogue.chapterNumber}/4
+                      </span>
+                      <span className="text-[10px] font-mono-tabular text-slate-400">
+                        Line {hud.activeDialogue.lineIndex + 1}/{hud.activeDialogue.lines.length}
+                      </span>
+                    </div>
+                    <div className="text-[16px] font-black text-white leading-tight mt-1 truncate">
+                      {hud.activeDialogue.speakerName}
+                    </div>
+                    <div className="text-[10.5px] font-semibold text-sky-300 truncate">
+                      {hud.activeDialogue.speakerTitle}
+                    </div>
+                  </div>
+                  <div className="px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-400/50 text-[10.5px] font-mono-tabular font-bold text-amber-200 flex items-center gap-1.5 shrink-0">
+                    <Compass className="w-3.5 h-3.5 text-amber-300" />
+                    <span>{hud.activeDialogue.directionHint} → {hud.activeDialogue.targetName}</span>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 bg-slate-900/90 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-100 flex items-start gap-2">
+                  <MessageSquare className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <p>{hud.activeDialogue.lines[hud.activeDialogue.lineIndex]}</p>
+                </div>
+
+                {hud.activeDialogue.extraReply && (
+                  <div className="mt-2 bg-sky-950/75 border border-sky-400/50 rounded-lg px-3 py-2 text-[11.5px] text-sky-100 leading-snug">
+                    {hud.activeDialogue.extraReply}
+                  </div>
+                )}
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {hud.activeDialogue.choices.map((choice) => (
+                    <button
+                      key={choice.id}
+                      onClick={() => ctrlRef.current?.selectDialogueAction(choice.id)}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors border ${
+                        choice.id === 'next' || choice.id === 'mark_route'
+                          ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300'
+                          : choice.id === 'close'
+                            ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'
+                            : 'bg-sky-900/85 hover:bg-sky-800 text-sky-100 border-sky-400/50'
+                      }`}
+                    >
+                      {choice.label}
+                    </button>
+                  ))}
+                  <span className="ml-auto text-[9.5px] text-slate-400 font-mono-tabular hidden sm:inline">
+                    Enter/Space: Next · Esc: Close
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Idle Keyboard Control Reminder Banner */}
-      {hud.showIdleHint && !hud.promptText && hud.phase === 'PLAYING' && (
+      {hud.showIdleHint && !hud.promptText && !hud.activeDialogue && hud.phase === 'PLAYING' && (
         <div className="absolute bottom-24 inset-x-0 flex justify-center pointer-events-none z-10 px-4">
           <div className="bg-slate-950/90 border border-amber-400/55 text-slate-100 text-[11px] font-mono-tabular px-4 py-1.5 rounded-md shadow-xl">
             <span className="text-amber-300 font-bold">Move:</span> WASD / Arrows ·{' '}
             <span className="text-amber-300 font-bold">Slash:</span> J ·{' '}
             <span className="text-amber-300 font-bold">Getsuga:</span> K ·{' '}
             <span className="text-amber-300 font-bold">Dash/Counter:</span> Shift ·{' '}
+            <span className="text-amber-300 font-bold">Horse:</span> B ·{' '}
             <span className="text-amber-300 font-bold">40 Worlds:</span> M
           </div>
         </div>
       )}
 
       {/* Contextual Interact Prompt */}
-      {hud.promptText && hud.phase === 'PLAYING' && (
+      {hud.promptText && !hud.activeDialogue && hud.phase === 'PLAYING' && (
         <div className="absolute bottom-24 inset-x-0 flex justify-center pointer-events-none z-10">
           <div className="bg-amber-500 text-slate-950 font-bold text-[12px] px-4 py-1.5 rounded-md shadow-lg">
             {hud.promptText}
+          </div>
+        </div>
+      )}
+
+      {/* Subtle Discreet Cue for Essential Non-Skippable Objectives */}
+      {hud.keyCueText && !hud.promptText && !hud.activeDialogue && hud.phase === 'PLAYING' && (
+        <div
+          className={`absolute ${hud.showIdleHint ? 'bottom-[134px]' : 'bottom-[98px]'} inset-x-0 flex justify-center pointer-events-none z-10 px-4 transition-all duration-300`}
+          style={{ opacity: Math.min(0.88, Math.max(0.28, hud.keyCueIntensity ?? 0.5)) }}
+        >
+          <div className="flex items-center gap-2 bg-slate-950/55 border-b border-white/15 px-3 py-1 rounded-sm">
+            <span
+              className={`w-1.5 h-1.5 rotate-45 shrink-0 ${
+                hud.keyCueKind === 'boss'
+                  ? 'bg-rose-400'
+                  : hud.keyCueKind === 'portal'
+                    ? 'bg-purple-300'
+                    : hud.keyCueKind === 'seal'
+                      ? 'bg-sky-300'
+                      : 'bg-amber-300'
+              }`}
+            />
+            <span className="text-[10.5px] tracking-[0.12em] uppercase text-slate-200/90 font-medium">
+              {hud.keyCueText}
+            </span>
           </div>
         </div>
       )}
@@ -718,13 +1680,13 @@ export function Bleach3DStudio() {
                 onClick={() => ctrlRef.current?.triggerAction('attack')}
                 className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-medium flex items-center gap-1 whitespace-nowrap"
               >
-                <Sword className="w-3 h-3" /> Slash (J)
+                <Sword className="w-3 h-3" /> {hud.activeMeleeName} (J)
               </button>
               <button
                 onClick={() => ctrlRef.current?.triggerAction('getsuga')}
                 className="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap"
               >
-                <Zap className="w-3 h-3" /> Getsuga (K)
+                <Zap className="w-3 h-3" /> {hud.activeBlastName} (K)
               </button>
               <button
                 onClick={() => ctrlRef.current?.triggerAction('bankai')}
@@ -737,13 +1699,30 @@ export function Bleach3DStudio() {
                       : 'bg-slate-900 text-slate-500 cursor-not-allowed'
                 }`}
               >
-                <Flame className="w-3 h-3" /> Bankai (V)
+                <Flame className="w-3 h-3" /> {hud.playingAsHero ? 'Awaken (V)' : 'Bankai (V)'}
+              </button>
+              <button
+                onClick={() => ctrlRef.current?.triggerAction('switchHero')}
+                className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+              >
+                <Sparkles className="w-3 h-3" /> {hud.playingAsHero ? 'Ichigo (C)' : `${hud.heroName.split(' ')[0]} (C)`}
+              </button>
+              <button
+                onClick={() => ctrlRef.current?.triggerAction('horse')}
+                className={`px-2.5 py-1 rounded text-[11px] font-bold flex items-center gap-1 whitespace-nowrap transition-colors ${
+                  hud.isMounted
+                    ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                    : 'bg-amber-900/90 hover:bg-amber-800 text-amber-100 border border-amber-500/50'
+                }`}
+                title="Whistle, Mount or Dismount Warhorse (B) — Hold Shift to Gallop fast!"
+              >
+                <Compass className="w-3 h-3" /> {hud.isMounted ? 'Dismount (B)' : 'Horse (B)'}
               </button>
               <button
                 onClick={() => ctrlRef.current?.triggerAction('dash')}
                 className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-100 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap"
               >
-                <Wind className="w-3 h-3" /> Dash (Shift)
+                <Wind className="w-3 h-3" /> {hud.isMounted ? 'Gallop (Shift)' : 'Dash (Shift)'}
               </button>
               <button
                 onClick={() => ctrlRef.current?.triggerAction('jump')}
@@ -764,6 +1743,13 @@ export function Bleach3DStudio() {
                 }`}
               >
                 Lock (Z)
+              </button>
+              <button
+                onClick={() => setMapOpen(true)}
+                className="px-2.5 py-1 rounded bg-sky-800 hover:bg-sky-700 text-sky-100 text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+                title="Open Useful Tactical Map & Shunpo Warp (U)"
+              >
+                <MapIcon className="w-3 h-3" /> Map (U)
               </button>
               <button
                 onClick={() => setAtlasOpen(true)}
@@ -886,25 +1872,142 @@ export function Bleach3DStudio() {
                         {w.hero.role}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span
-                        className="w-3 h-3 rounded-sm shrink-0 border border-white/25"
-                        style={{
-                          background: `linear-gradient(135deg, ${w.groundPrimary}, ${w.skyMid})`,
-                        }}
-                      />
-                      <span className="text-[12.5px] font-bold text-white truncate">{w.name}</span>
-                    </div>
-                    <div className="text-[10px] text-slate-300 mt-1 truncate">
-                      Hero: <span className="text-sky-300 font-medium">{w.hero.name}</span>
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate">
-                      Boss: <span className="text-rose-300">{w.villains.bossName}</span>
-                      {isCleared ? <span className="text-emerald-400 ml-1.5 font-bold">· CLEARED</span> : null}
+                    <div className="flex items-center gap-2.5 mt-1.5">
+                      <HeroPortrait hero={w.hero} size={46} className="!rounded-lg" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/25"
+                            style={{
+                              background: `linear-gradient(135deg, ${w.groundPrimary}, ${w.skyMid})`,
+                            }}
+                          />
+                          <span className="text-[12.5px] font-bold text-white truncate">{w.name}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-300 mt-0.5 truncate">
+                          Hero: <span className="text-sky-300 font-medium">{w.hero.name}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          Leader: <span className="text-rose-300 font-medium">{getWorldVillainCommander(w.index).name}</span>
+                          {isCleared ? <span className="text-emerald-400 ml-1.5 font-bold">· CLEARED</span> : null}
+                        </div>
+                      </div>
                     </div>
                   </button>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Useful Interactive Tactical World Map & Shunpo Warp Modal */}
+      {mapOpen && (
+        <div className="absolute inset-0 z-30 bg-slate-950/84 flex items-center justify-center p-4">
+          <div className="bg-slate-950 border border-slate-700 rounded-xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="px-5 py-3 border-b border-slate-800 flex items-center justify-between gap-4">
+              <div>
+                <div className="text-[16px] font-extrabold text-white flex items-center gap-2">
+                  <MapIcon className="w-4 h-4 text-sky-400" />
+                  Tactical World Map — {hud.worldName}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  Click anywhere on the map to Shunpo Warp there instantly · Treasures {hud.treasuresFound}/{hud.totalTreasures} · {hud.mapRevealed ? 'All Treasures Revealed!' : 'Open a Map Chest to reveal all treasures'}
+                </div>
+              </div>
+              <button
+                onClick={() => setMapOpen(false)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto grid grid-cols-1 md:grid-cols-[1fr_220px] gap-4 items-start">
+              <TacticalMap3D
+                hud={hud}
+                onWarp={(wx, wz) => {
+                  ctrlRef.current?.warpToPoint(wx, wz);
+                  setMapOpen(false);
+                }}
+              />
+              <div className="flex flex-col gap-2.5 text-[11px]">
+                <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-3">
+                  <div className="font-bold text-amber-300 mb-1.5 uppercase text-[10px]">Map Legend</div>
+                  <div className="space-y-1 text-slate-300">
+                    <div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full bg-cyan-400 ring-2 ring-cyan-200/70 inline-block" /> You (Hero Locator + Trail)</div>
+                    <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-full bg-amber-500 text-slate-950 font-black text-[9px] inline-flex items-center justify-center">H</span> Warhorse</div>
+                    <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rotate-45 bg-yellow-400 inline-block" /> Treasure / Relic</div>
+                    <div className="flex items-center gap-2"><span className="w-3 h-2.5 rounded-full bg-sky-500 inline-block" /> Lake + <span className="w-3 h-1 bg-amber-600 inline-block" /> Bridge</div>
+                    <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 bg-slate-200 inline-block" /> Houses & Villages</div>
+                    <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block" /> Friend / Ally</div>
+                    <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> Boss / Rival</div>
+                    <div className="flex items-center gap-2"><span className="w-4 h-0.5 border-t-2 border-dashed border-amber-400 inline-block" /> Journey Route</div>
+                    <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-full bg-amber-400 text-slate-950 font-black text-[9px] inline-flex items-center justify-center">?</span> Informant</div>
+                    <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-full bg-yellow-300 text-slate-950 font-black text-[9px] inline-flex items-center justify-center">★</span> Active Target</div>
+                  </div>
+                </div>
+                <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-3 flex flex-col gap-1.5">
+                  <div className="font-bold text-sky-300 uppercase text-[10px]">Quick Shunpo Warp</div>
+                  <button
+                    onClick={() => {
+                      ctrlRef.current?.warpToPoint(hud.storyTargetX + 6, hud.storyTargetZ + 6);
+                      setMapOpen(false);
+                    }}
+                    className="px-2.5 py-1.5 rounded bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/60 text-left text-amber-200 font-bold"
+                  >
+                    ★ Story Waypoint
+                  </button>
+                  <button
+                    onClick={() => {
+                      ctrlRef.current?.warpToPoint(0, 18);
+                      setMapOpen(false);
+                    }}
+                    className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-left text-slate-100 font-semibold"
+                  >
+                    Center Shrine Plaza
+                  </button>
+                  {(() => {
+                    const ch = hud.minimapEntities.find((e) => e.kind === 'chest');
+                    return ch ? (
+                      <button
+                        onClick={() => {
+                          ctrlRef.current?.warpToPoint(ch.x + 8, ch.z + 8);
+                          setMapOpen(false);
+                        }}
+                        className="px-2.5 py-1.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-left text-amber-200 font-semibold"
+                      >
+                        Nearest Treasure
+                      </button>
+                    ) : null;
+                  })()}
+                  {(() => {
+                    const fr = hud.minimapEntities.find((e) => e.kind === 'friend_trapped');
+                    return fr ? (
+                      <button
+                        onClick={() => {
+                          ctrlRef.current?.warpToPoint(fr.x + 14, fr.z + 14);
+                          setMapOpen(false);
+                        }}
+                        className="px-2.5 py-1.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-left text-sky-200 font-semibold"
+                      >
+                        Next Trapped Friend
+                      </button>
+                    ) : null;
+                  })()}
+                  {hud.mapLakes[0] && (
+                    <button
+                      onClick={() => {
+                        const lk = hud.mapLakes[0];
+                        ctrlRef.current?.warpToPoint(lk.x, lk.z);
+                        setMapOpen(false);
+                      }}
+                      className="px-2.5 py-1.5 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-left text-cyan-200 font-semibold"
+                    >
+                      Bridged Lake Shore
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         </div>

@@ -152,12 +152,60 @@ export interface BleachMinimapEntity {
     | 'boss'
     | 'puzzle'
     | 'orb'
+    | 'chest'
     | 'hero_ally'
     | 'hero_rival'
     | 'portal'
-    | 'surge';
+    | 'surge'
+    | 'informant'
+    | 'waypoint';
   color: string;
   label?: string;
+}
+
+export interface BleachMapLake {
+  x: number;
+  z: number;
+  radius: number;
+  hasBridge: boolean;
+  bridgeRot: number;
+  name?: string;
+}
+
+export interface BleachMapHouse {
+  x: number;
+  z: number;
+  kind: string;
+}
+
+export interface BleachDialogueChoice {
+  id: 'next' | 'ask_lake' | 'ask_villain' | 'mark_route' | 'close';
+  label: string;
+  primary?: boolean;
+}
+
+export interface BleachDialogueState {
+  informantId: number;
+  speakerName: string;
+  speakerTitle: string;
+  chapterNumber: number;
+  portraitSpec: CrossoverHeroSpec;
+  lines: string[];
+  lineIndex: number;
+  directionHint: string;
+  targetName: string;
+  targetX: number;
+  targetZ: number;
+  extraReply: string | null;
+  choices: BleachDialogueChoice[];
+}
+
+export interface BleachRoutePoint {
+  x: number;
+  z: number;
+  label: string;
+  done?: boolean;
+  active?: boolean;
 }
 
 export interface BleachHudSnapshot {
@@ -174,6 +222,48 @@ export interface BleachHudSnapshot {
   heroHpPct: number;
   heroAlive: boolean;
   heroAccent: string;
+  heroSpec: CrossoverHeroSpec;
+  heroBioLine: string;
+  heroMeleeName: string;
+  heroBlastName: string;
+  heroUltimateName: string;
+  playingAsHero: boolean;
+  activePlayerName: string;
+  activeMeleeName: string;
+  activeBlastName: string;
+  activeUltimateName: string;
+  activeDashName: string;
+  activeAccentColor: string;
+  weaponIndex: number;
+  weaponName: string;
+  weaponLevel: number;
+  weaponColor: string;
+  treasuresFound: number;
+  totalTreasures: number;
+  mapRevealed: boolean;
+  mapLakes: BleachMapLake[];
+  mapRiverPoints: { x: number; z: number }[];
+  mapRiverHalfWidth: number;
+  mapRiverName?: string;
+  mapHouses: BleachMapHouse[];
+  chapterNumber: number;
+  chapterTitle: string;
+  storyObjective: string;
+  storyDirectionHint: string;
+  storyTargetX: number;
+  storyTargetZ: number;
+  storyRoutePoints: BleachRoutePoint[];
+  activeDialogue: BleachDialogueState | null;
+  worldIntroVisible: boolean;
+  villainSpec: CrossoverHeroSpec;
+  villainName: string;
+  villainTitle: string;
+  villainArc: string;
+  villainAttack: string;
+  villainAlive: boolean;
+  villainHpPct: number;
+  villainEnraged: boolean;
+  villainLeadingCount: number;
   hp: number;
   maxHp: number;
   reiatsu: number;
@@ -198,6 +288,9 @@ export interface BleachHudSnapshot {
   playerZ: number;
   playerYaw: number;
   cameraYaw: number;
+  playerTrail: { x: number; z: number }[];
+  horseX: number;
+  horseZ: number;
   comboCount: number;
   lockTargetName: string | null;
   lockTargetHpPct: number;
@@ -215,9 +308,15 @@ export interface BleachHudSnapshot {
   gamepadName: string | null;
   showIdleHint: boolean;
   promptText: string | null;
+  keyCueText?: string | null;
+  keyCueIntensity?: number;
+  keyCueKind?: 'seal' | 'prisoner' | 'informant' | 'boss' | 'portal' | null;
   toastText: string | null;
   toastSub: string | null;
   isGliding: boolean;
+  isMounted: boolean;
+  isGalloping: boolean;
+  horseStamina: number;
   isLocked: boolean;
   timeOfDay: number; // 0..1
   friends: {

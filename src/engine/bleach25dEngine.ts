@@ -25,6 +25,35 @@ export interface B25FriendSpec {
   quote: string;
 }
 
+export interface B25DialogueChoice {
+  id: 'next' | 'ask_lake' | 'ask_villain' | 'mark_route' | 'close';
+  label: string;
+  primary?: boolean;
+}
+
+export interface B25DialogueState {
+  informantId: number;
+  speakerName: string;
+  speakerTitle: string;
+  chapterNumber: number;
+  coatColor: string;
+  accentColor: string;
+  lines: string[];
+  lineIndex: number;
+  directionHint: string;
+  targetName: string;
+  targetX: number;
+  targetY: number;
+  extraReply: string | null;
+  choices: B25DialogueChoice[];
+}
+
+export interface B25RoutePoint {
+  x: number;
+  y: number;
+  label: string;
+}
+
 export interface B25HudSnapshot {
   phase: B25Phase;
   worldId: number;
@@ -59,9 +88,15 @@ export interface B25HudSnapshot {
   lockTargetLabel: string | null;
   dangerAlert: boolean;
   promptText: string | null;
+  keyCueText?: string | null;
+  keyCueIntensity?: number;
+  keyCueKind?: 'seal' | 'prisoner' | 'informant' | 'boss' | 'portal' | null;
   toastText: string | null;
   toastSub: string | null;
   isGliding: boolean;
+  isMounted: boolean;
+  isGalloping: boolean;
+  horseStamina: number;
   gamepadConnected: boolean;
   gamepadName: string | null;
   showIdleHint: boolean;
@@ -72,15 +107,63 @@ export interface B25HudSnapshot {
   speedFlash: number;
   playerX: number;
   playerY: number;
+  playerHeading: number;
+  playerTrail: { x: number; y: number }[];
+  horseX: number;
+  horseY: number;
   nearestFriend: { name: string; distance: number; color: string } | null;
   portalReady: boolean;
+  weaponIndex: number;
+  weaponName: string;
+  weaponLevel: number;
+  weaponColor: string;
+  treasuresFound: number;
+  totalTreasures: number;
+  mapRevealed: boolean;
+  mapPonds: {
+    name: string;
+    x: number;
+    y: number;
+    rx: number;
+    ry: number;
+    bridge: boolean;
+    bridgeDir?: 'vertical' | 'horizontal';
+  }[];
+  mapRiverPoints: { x: number; y: number }[];
+  mapRiverHalfWidth: number;
+  mapRiverName?: string;
+  mapHouses: {
+    x: number;
+    y: number;
+    kind: 'teahouse' | 'house' | 'cottage';
+  }[];
   minimapItems: {
     x: number;
     y: number;
     color: string;
-    kind: 'friend' | 'freed' | 'hollow' | 'boss' | 'puzzle' | 'orb' | 'portal' | 'bell' | 'crystal';
+    kind:
+      | 'friend'
+      | 'freed'
+      | 'hollow'
+      | 'boss'
+      | 'puzzle'
+      | 'orb'
+      | 'portal'
+      | 'bell'
+      | 'crystal'
+      | 'chest'
+      | 'informant'
+      | 'waypoint';
     label?: string;
   }[];
+  chapterNumber: number;
+  chapterTitle: string;
+  storyObjective: string;
+  storyDirectionHint: string;
+  storyTargetX: number;
+  storyTargetY: number;
+  storyRoutePoints: B25RoutePoint[];
+  activeDialogue: B25DialogueState | null;
 }
 
 export interface B25Input {
@@ -230,11 +313,105 @@ interface BellEntity {
 }
 
 interface PondSpec {
+  name: string;
   x: number;
   y: number;
   rx: number;
   ry: number;
   bridge: boolean;
+  bridgeDir?: 'vertical' | 'horizontal';
+}
+
+interface Informant25D {
+  id: number;
+  chapterIndex: number;
+  name: string;
+  title: string;
+  x: number;
+  y: number;
+  coatColor: string;
+  hatColor: string;
+  accentColor: string;
+  talked: boolean;
+  nextStopName: string;
+  targetX: number;
+  targetY: number;
+  lines: string[];
+  lakeIntel: string;
+  villainIntel: string;
+}
+
+const B25_LAKE_NAMES = [
+  'Mirror Soul Lake',
+  'Shattered Pier Basin',
+  'Moonveil Waters',
+  'Crescent Reed Lagoon',
+  'Lantern Mist Cove',
+  'Azure Horizon Lake',
+  'Lotus Crossing Waters',
+  'Whispering Springs',
+  'Spirit River Crossing',
+  'Sovereign Mirror Sea',
+  'Jade Dragon Lagoon',
+  'Silver Bamboo Basin',
+  'Obsidian Tide Cove',
+  'Dawnlight Pearl Lake',
+  'Starfall Oasis',
+];
+
+function formatCompass25D(fx: number, fy: number, tx: number, ty: number) {
+  const dx = tx - fx;
+  const dy = ty - fy;
+  const dist = Math.round(Math.hypot(dx, dy) / 10);
+  const deg = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const cardinal = dirs[Math.round(deg / 45) % 8];
+  return { cardinal, dist, label: `${cardinal} · ${dist}m` };
+}
+
+type B25LayoutArchetype =
+  | 'radial_crossroads'
+  | 'archipelago'
+  | 'ring_boulevard'
+  | 'grand_avenue'
+  | 'oasis_basin'
+  | 'twin_citadels';
+
+type B25LandmarkKind = 'torii' | 'pyramid' | 'obelisk' | 'crystal' | 'ruin_arch' | 'pagoda';
+type B25HouseKind = 'house' | 'teahouse' | 'cottage';
+type B25RichTreeSpecies =
+  | 'pine'
+  | 'snowpine'
+  | 'sakura'
+  | 'oak'
+  | 'bamboo'
+  | 'palm'
+  | 'dead'
+  | 'crystal'
+  | 'maple'
+  | 'willow'
+  | 'birch'
+  | 'cypress';
+
+interface HouseSpec {
+  x: number;
+  y: number;
+  w: number;
+  d: number;
+  h: number;
+  kind: B25HouseKind;
+  roofColor: string;
+  wallColor: string;
+  trimColor: string;
+}
+
+interface CellPropSpec {
+  x: number;
+  y: number;
+  sc: number;
+  kind: 'tree' | 'rock' | 'lantern';
+  species: B25RichTreeSpecies;
+  seed: number;
 }
 
 interface SanctuarySpec {
@@ -245,12 +422,40 @@ interface SanctuarySpec {
   kind: 'shrine' | 'citadel' | 'crossroads' | 'sanctum' | 'cliffs';
 }
 
+interface B25RiverSpec {
+  name: string;
+  yBase: number;
+  amp1: number;
+  freq1: number;
+  amp2: number;
+  freq2: number;
+  phase: number;
+  halfWidth: number;
+}
+
 interface OrbEntity {
   id: number;
   x: number;
   y: number;
   collected: boolean;
 }
+
+interface TreasureEntity {
+  id: number;
+  kind: 'chest' | 'shrine';
+  name: string;
+  x: number;
+  y: number;
+  opened: boolean;
+  surprise: number;
+}
+
+const WEAPONS_25D = [
+  { name: 'Zangetsu Cleaver', color: '#38bdf8', dmgMult: 1.0, rangeBonus: 0 },
+  { name: 'Twin Tensa Blades', color: '#f43f5e', dmgMult: 1.12, rangeBonus: 12 },
+  { name: 'Senbonzakura Petal', color: '#f472b6', dmgMult: 1.18, rangeBonus: 26 },
+  { name: 'Hyorinmaru Frost', color: '#22d3ee', dmgMult: 1.16, rangeBonus: 18 },
+] as const;
 
 interface WaveProj {
   x: number;
@@ -261,6 +466,8 @@ interface WaveProj {
   life: number;
   maxLife: number;
   bankai: boolean;
+  waveColor?: string;
+  chill?: boolean;
   hitIds: Set<number>;
 }
 
@@ -387,6 +594,8 @@ export class Bleach25DEngine {
   private facing = 1;
   private aimAngle = -Math.PI / 2;
   private lookAngle = -Math.PI / 2;
+  private radarHeading = 0;
+  private playerTrail: { x: number; y: number }[] = [];
   private lockKind: B25LockKind = 'none';
   private lockX = 0;
   private lockY = -120;
@@ -402,6 +611,16 @@ export class Bleach25DEngine {
   private walkPhase = 0;
   private dustTimer = 0;
   private squash = 0;
+  private isSwimming = false;
+  private isInWaterNow = false;
+  private wasInWater = false;
+  private swimPhase = 0;
+  private wetness = 0;
+  private waterRippleTimer = 0;
+  private waterDripTimer = 0;
+  private wetStepTimer = 0;
+  private wetToastCd = 0;
+  private riverToastCd = 0;
 
   private hp = 140;
   private maxHp = 140;
@@ -449,6 +668,14 @@ export class Bleach25DEngine {
   private camX = 0;
   private camY = 180;
   private camZoom = 1.0;
+  private camDragX = 0;
+  private camDragY = 0;
+  private camCursorX = 0;
+  private camCursorY = 0;
+  private camUserZoom = 1.0;
+  private camDragging = false;
+  private lastMouseX = 0;
+  private lastMouseY = 0;
 
   private toastText: string | null = null;
   private toastSub: string | null = null;
@@ -456,8 +683,15 @@ export class Bleach25DEngine {
 
   private portalX = 0;
   private portalY = -150;
+  private layoutArchetype: B25LayoutArchetype = 'radial_crossroads';
+  private landmarkKind: B25LandmarkKind = 'torii';
+  private landmarkProps: { x: number; y: number; kind: B25LandmarkKind; sc: number }[] = [];
+  private houses: HouseSpec[] = [];
+  private mazeWalls: { x: number; y: number; w: number; d: number; h: number }[] = [];
+  private mazeCenters: [number, number][] = [];
   private sanctuaries: SanctuarySpec[] = [];
   private ponds: PondSpec[] = [];
+  private grandRiver: B25RiverSpec | null = null;
   private friends: FriendEntity[] = [];
   private hollows: HollowEntity[] = [];
   private pillars: PillarEntity[] = [];
@@ -467,6 +701,24 @@ export class Bleach25DEngine {
   private solvedPuzzles = new Set<number>();
   private totalPuzzleCount = 6;
   private orbs: OrbEntity[] = [];
+  private treasures: TreasureEntity[] = [];
+  private treasuresFound = 0;
+  private treasuresRevealed = false;
+  private informants: Informant25D[] = [];
+  private storyStep = 0;
+  private activeDialogue: B25DialogueState | null = null;
+  private isMounted = false;
+  private isGalloping = false;
+  private horseX = -150;
+  private horseY = 230;
+  private horseFacing = 1;
+  private horseStamina = 100;
+  private horseGait = 0;
+  private hoofTimer = 0;
+  private horseWhistleCd = 0;
+  private horseTrampleToastCd = 0;
+  private weaponIndex = 0;
+  private weaponLevel = 1;
   private waves: WaveProj[] = [];
   private ceroOrbs: CeroProj[] = [];
   private afterimages: Afterimage[] = [];
@@ -505,6 +757,13 @@ export class Bleach25DEngine {
   private _kd: (e: KeyboardEvent) => void = () => {};
   private _ku: (e: KeyboardEvent) => void = () => {};
   private _blur: () => void = () => {};
+  private _pd: (e: PointerEvent) => void = () => {};
+  private _pm: (e: PointerEvent) => void = () => {};
+  private _pu: (e: PointerEvent) => void = () => {};
+  private _pl: () => void = () => {};
+  private _wh: (e: WheelEvent) => void = () => {};
+  private _dc: () => void = () => {};
+  private _cm: (e: MouseEvent) => void = () => {};
   private _ro: ResizeObserver | null = null;
 
   constructor(canvas: HTMLCanvasElement, onHud: (hud: B25HudSnapshot) => void) {
@@ -555,29 +814,51 @@ export class Bleach25DEngine {
       const isInteract = c === 'KeyF' || k === 'f' || k === 'ب';
       const isWarp = c === 'KeyT' || k === 't' || k === 'ف';
 
+      if (down && !e.repeat && this.activeDialogue) {
+        if (c === 'Enter' || k === 'enter' || c === 'Space' || k === ' ') {
+          e.preventDefault();
+          const hasMore = this.activeDialogue.lineIndex < this.activeDialogue.lines.length - 1;
+          this.selectDialogueAction(hasMore ? 'next' : 'mark_route');
+          return;
+        }
+        if (c === 'Escape' || k === 'escape') {
+          e.preventDefault();
+          this.selectDialogueAction('close');
+          return;
+        }
+      }
+
       if (isSlash) {
         this.input.attack = down;
-        if (down && this.phase === 'PLAYING' && !e.repeat) {
+        if (down && this.phase === 'PLAYING' && !this.activeDialogue && !e.repeat) {
           this.prev.attack = true;
           this.doSlash();
         }
       }
       if (isGetsuga) {
         this.input.getsuga = down;
-        if (down && this.phase === 'PLAYING' && !e.repeat) {
+        if (down && this.phase === 'PLAYING' && !this.activeDialogue && !e.repeat) {
           this.prev.getsuga = true;
           this.doGetsuga();
         }
       }
       if (isBankai) {
         this.input.bankai = down;
-        if (down && this.phase === 'PLAYING' && !e.repeat) {
+        if (down && this.phase === 'PLAYING' && !this.activeDialogue && !e.repeat) {
           this.prev.bankai = true;
           this.doBankai();
         }
       }
       if (isInteract) this.input.interact = down;
       if (isWarp) this.input.warp = down;
+      if (down && this.phase === 'PLAYING' && !this.activeDialogue && !e.repeat) {
+        if (c === 'KeyB' || k === 'b' || k === 'لا') this.toggleHorseMount();
+        if (c === 'KeyC' || k === 'c' || k === 'ؤ') this.recenterCamera();
+        if (c === 'Digit1' || k === '1') this.selectWeapon(0);
+        if (c === 'Digit2' || k === '2') this.selectWeapon(1);
+        if (c === 'Digit3' || k === '3') this.selectWeapon(2);
+        if (c === 'Digit4' || k === '4') this.selectWeapon(3);
+      }
     };
     const onBlur = () => {
       this.input.up = false;
@@ -591,18 +872,99 @@ export class Bleach25DEngine {
       this.input.bankai = false;
       this.input.interact = false;
       this.input.warp = false;
+      this.camDragging = false;
+      this.camCursorX = 0;
+      this.camCursorY = 0;
+      this.canvas.style.cursor = '';
     };
+    const onPointerDown = (e: PointerEvent) => {
+      if (this.phase !== 'PLAYING' || this.activeDialogue) return;
+      this.camDragging = true;
+      this.lastMouseX = e.clientX;
+      this.lastMouseY = e.clientY;
+      this.canvas.style.cursor = 'grabbing';
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (this.phase === 'PLAYING' && !this.activeDialogue) {
+        const rect = this.canvas.getBoundingClientRect();
+        if (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom
+        ) {
+          const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1));
+          const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1));
+          this.camCursorX = (nx * 150) / Math.max(0.55, this.camUserZoom);
+          this.camCursorY = (ny * 105) / Math.max(0.55, this.camUserZoom);
+        }
+      }
+      if (!this.camDragging) return;
+      const dx = e.clientX - this.lastMouseX;
+      const dy = e.clientY - this.lastMouseY;
+      this.lastMouseX = e.clientX;
+      this.lastMouseY = e.clientY;
+      const z = Math.max(0.45, this.camZoom);
+      this.camDragX = Math.max(-1200, Math.min(1200, this.camDragX - dx / z));
+      this.camDragY = Math.max(-850, Math.min(850, this.camDragY - dy / z));
+    };
+    const onPointerUp = () => {
+      if (!this.camDragging) return;
+      this.camDragging = false;
+      this.canvas.style.cursor = this.phase === 'PLAYING' ? 'grab' : '';
+    };
+    const onPointerLeave = () => {
+      if (!this.camDragging) {
+        this.camCursorX = 0;
+        this.camCursorY = 0;
+      }
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (this.phase !== 'PLAYING' || this.activeDialogue) return;
+      e.preventDefault();
+      this.camUserZoom = Math.max(0.55, Math.min(1.55, this.camUserZoom * (1 - e.deltaY * 0.0011)));
+    };
+    const onDblClick = () => {
+      if (this.phase !== 'PLAYING' || this.activeDialogue) return;
+      this.recenterCamera();
+    };
+    const onContext = (e: MouseEvent) => e.preventDefault();
+
     this._kd = (e) => onKey(e, true);
     this._ku = (e) => onKey(e, false);
     this._blur = onBlur;
+    this._pd = onPointerDown;
+    this._pm = onPointerMove;
+    this._pu = onPointerUp;
+    this._pl = onPointerLeave;
+    this._wh = onWheel;
+    this._dc = onDblClick;
+    this._cm = onContext;
+
     window.addEventListener('keydown', this._kd);
     window.addEventListener('keyup', this._ku);
     window.addEventListener('blur', this._blur);
+    this.canvas.addEventListener('pointerdown', this._pd);
+    window.addEventListener('pointermove', this._pm);
+    window.addEventListener('pointerup', this._pu);
+    window.addEventListener('pointercancel', this._pu);
+    this.canvas.addEventListener('pointerleave', this._pl);
+    this.canvas.addEventListener('wheel', this._wh, { passive: false });
+    this.canvas.addEventListener('dblclick', this._dc);
+    this.canvas.addEventListener('contextmenu', this._cm);
 
     if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
       this._ro = new ResizeObserver(() => this.resize());
       this._ro.observe(this.canvas.parentElement);
     }
+  }
+
+  public recenterCamera() {
+    this.camDragX = 0;
+    this.camDragY = 0;
+    this.camUserZoom = 1.0;
   }
 
   private buildWorld(worldIdx: number) {
@@ -621,6 +983,11 @@ export class Bleach25DEngine {
     this.camX = 0;
     this.camY = 260;
     this.camZoom = 1.0;
+    this.camDragX = 0;
+    this.camDragY = 0;
+    this.camCursorX = 0;
+    this.camCursorY = 0;
+    this.camUserZoom = 1.0;
 
     this.hp = this.maxHp;
     this.sp = this.maxSp;
@@ -667,16 +1034,119 @@ export class Bleach25DEngine {
     }
     this.floatNums = [];
     this.solvedPuzzles.clear();
+    this.treasures = [];
+    this.treasuresFound = 0;
+    this.treasuresRevealed = false;
+    this.informants = [];
+    this.storyStep = 0;
+    this.activeDialogue = null;
+    this.isMounted = false;
+    this.isGalloping = false;
+    this.horseX = -150;
+    this.horseY = 230;
+    this.horseFacing = 1;
+    this.horseStamina = 100;
+    this.playerTrail = [];
+    this.radarHeading = 0;
+    this.isSwimming = false;
+    this.isInWaterNow = false;
+    this.wasInWater = false;
+    this.swimPhase = 0;
+    this.wetness = 0;
+    this.waterRippleTimer = 0;
+    this.waterDripTimer = 0;
+    this.wetStepTimer = 0;
+    this.riverToastCd = 0;
+
+    // Sweeping unbridged Grand River across the realm that must be crossed by swimming or on horseback!
+    const riverNames = [
+      'Grand Karakura River',
+      'Sovereign Spirit Rapids',
+      'Rukongai Azure Channel',
+      'Hueco Tide Gorge',
+      'Soul King Cascade',
+    ];
+    this.grandRiver = {
+      name: riverNames[this.worldId % riverNames.length],
+      yBase: -1320,
+      amp1: 220 + (this.worldId % 3) * 45,
+      freq1: 0.00055,
+      amp2: 95,
+      freq2: 0.00135,
+      phase: this.worldId * 0.85,
+      halfWidth: 245,
+    };
 
     // Scale coordinates across the massive 60x open world (32600 x 26400)!
     this.portalX = 0;
     this.portalY = -120;
 
+    // Pick a distinct spatial topology & architectural identity for each of the 20 worlds!
+    const archetypes: B25LayoutArchetype[] = [
+      'radial_crossroads',
+      'ring_boulevard',
+      'archipelago',
+      'grand_avenue',
+      'oasis_basin',
+      'twin_citadels',
+    ];
+    this.layoutArchetype = this.worldId === 0 ? 'radial_crossroads' : archetypes[this.worldId % archetypes.length];
+    this.landmarkKind =
+      this.theme.treeStyle === 'crystal'
+        ? 'crystal'
+        : this.theme.treeStyle === 'palm'
+          ? 'pyramid'
+          : this.theme.treeStyle === 'dead'
+            ? 'obelisk'
+            : this.theme.treeStyle === 'bamboo' || this.theme.treeStyle === 'willow'
+              ? 'pagoda'
+              : this.worldId % 3 === 0
+                ? 'torii'
+                : 'ruin_arch';
+
+    // Rotate & reshape friend positions uniquely per world!
+    const rotBase = this.worldId === 0 ? 0 : this.worldId * 1.14;
     const friendPositions: { spec: B25FriendSpec }[] = BASE_FRIEND_TEMPLATES.map((tpl, i) => {
-      const jitterX = (b25Hash(i + 1, 7, this.worldId + 11) - 0.5) * 2600;
-      const jitterY = (b25Hash(i + 3, 19, this.worldId + 11) - 0.5) * 2000;
-      const fx = Math.max(-HALF_W + 2200, Math.min(HALF_W - 2200, tpl.dirX * HALF_W + jitterX));
-      const fy = Math.max(-HALF_H + 2200, Math.min(HALF_H - 2200, tpl.dirY * HALF_H + jitterY));
+      let fx = 0;
+      let fy = 0;
+      if (this.worldId === 0) {
+        fx = tpl.dirX * HALF_W;
+        fy = tpl.dirY * HALF_H;
+      } else if (this.layoutArchetype === 'ring_boulevard') {
+        const ang = rotBase + (i / 5) * Math.PI * 2;
+        const radX = HALF_W * 0.62;
+        const radY = HALF_H * 0.62;
+        fx = Math.cos(ang) * radX;
+        fy = Math.sin(ang) * radY;
+      } else if (this.layoutArchetype === 'grand_avenue') {
+        const lane = [
+          [0, -0.72],
+          [-0.45, -0.35],
+          [0.45, -0.35],
+          [-0.48, 0.42],
+          [0.0, 0.72],
+        ][i];
+        fx = lane[0] * HALF_W + (b25Hash(i, 12, this.worldId) - 0.5) * 1400;
+        fy = lane[1] * HALF_H;
+      } else if (this.layoutArchetype === 'twin_citadels') {
+        const side = i < 2 ? -1 : i < 4 ? 1 : 0;
+        const row = i % 2 === 0 ? -0.36 : 0.36;
+        fx = side === 0 ? 0 : side * HALF_W * 0.66;
+        fy = side === 0 ? -HALF_H * 0.7 : row * HALF_H;
+      } else {
+        const ang = rotBase + (i / 5) * Math.PI * 2 + (b25Hash(i + 1, 7, this.worldId + 11) - 0.5) * 0.45;
+        const distScale = 0.54 + b25Hash(i + 3, 19, this.worldId + 11) * 0.24;
+        fx = Math.cos(ang) * HALF_W * distScale;
+        fy = Math.sin(ang) * HALF_H * distScale;
+      }
+      fx = Math.max(-HALF_W + 2200, Math.min(HALF_W - 2200, fx));
+      fy = Math.max(-HALF_H + 2200, Math.min(HALF_H - 2200, fy));
+      const ryFriend = this.grandRiverYAt(fx);
+      const safeFriendRiverBand = (this.grandRiver?.halfWidth ?? 245) + 580;
+      if (Math.abs(fy - ryFriend) < safeFriendRiverBand) {
+        fy = fy <= ryFriend ? ryFriend - safeFriendRiverBand : ryFriend + safeFriendRiverBand;
+        fy = Math.max(-HALF_H + 2200, Math.min(HALF_H - 2200, fy));
+      }
       return {
         spec: {
           id: tpl.id,
@@ -709,13 +1179,158 @@ export class Bleach25DEngine {
       { x: this.friends[4].spec.x, y: this.friends[4].spec.y, radius: 1500, color: this.theme.bossColor, kind: 'citadel' },
     ];
 
-    // Scenic ponds / lava pools / astral lakes with bridges
-    this.ponds = [
-      { x: 1850, y: 680, rx: 680, ry: 440, bridge: true },
-      { x: -2100, y: -620, rx: 620, ry: 420, bridge: true },
-      { x: 6400, y: -4200, rx: 950, ry: 600, bridge: true },
-      { x: -7200, y: 3800, rx: 900, ry: 560, bridge: true },
-    ];
+    // Richly expanded named bridged lakes, archipelago lagoons & oasis basins across the 10x world!
+    this.ponds = [];
+    const nameAt = (idx: number) => B25_LAKE_NAMES[(idx + this.worldId) % B25_LAKE_NAMES.length];
+    if (this.worldId === 0) {
+      this.ponds = [
+        { name: nameAt(0), x: 1580, y: 580, rx: 680, ry: 440, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(1), x: -1820, y: -560, rx: 620, ry: 420, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(2), x: 6400, y: -4200, rx: 950, ry: 600, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(3), x: -7200, y: 3800, rx: 900, ry: 560, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(4), x: 5200, y: 4200, rx: 860, ry: 540, bridge: true, bridgeDir: 'horizontal' },
+        { name: nameAt(5), x: -5600, y: -4400, rx: 840, ry: 560, bridge: true, bridgeDir: 'horizontal' },
+        { name: nameAt(6), x: 11800, y: 1200, rx: 1180, ry: 720, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(7), x: -12400, y: -1400, rx: 1160, ry: 700, bridge: true, bridgeDir: 'horizontal' },
+        { name: nameAt(8), x: 14500, y: -9600, rx: 1320, ry: 820, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(9), x: -15200, y: 9200, rx: 1280, ry: 780, bridge: true, bridgeDir: 'horizontal' },
+        { name: nameAt(10), x: 19800, y: 8400, rx: 1420, ry: 860, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(11), x: -20600, y: -8800, rx: 1380, ry: 840, bridge: true, bridgeDir: 'horizontal' },
+        { name: nameAt(12), x: 0, y: 14600, rx: 1480, ry: 880, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(13), x: 0, y: -15200, rx: 1440, ry: 860, bridge: true, bridgeDir: 'horizontal' },
+      ];
+    } else if (this.layoutArchetype === 'archipelago') {
+      const count = 13;
+      for (let i = 0; i < count; i++) {
+        const a = rotBase + (i / count) * Math.PI * 2 + 0.3;
+        const r = i < 2 ? 1750 : i < 7 ? 3800 + (i % 2) * 4200 : 12200 + (i % 3) * 4600;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r * 0.8;
+        if (this.friends.some((f) => Math.hypot(px - f.spec.x, py - f.spec.y) < 1600)) continue;
+        this.ponds.push({
+          name: nameAt(i),
+          x: Math.round(px),
+          y: Math.round(py),
+          rx: i < 2 ? 680 : 1020 + Math.round(b25Hash(i, 5, this.worldId) * 580),
+          ry: i < 2 ? 450 : 680 + Math.round(b25Hash(i, 9, this.worldId) * 420),
+          bridge: true,
+          bridgeDir: i % 2 === 0 ? 'vertical' : 'horizontal',
+        });
+      }
+    } else if (this.layoutArchetype === 'oasis_basin') {
+      this.ponds.push(
+        { name: nameAt(0), x: 1620, y: 620, rx: 660, ry: 440, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(1), x: 0, y: 2450, rx: 1450, ry: 640, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(2), x: 0, y: -2650, rx: 1350, ry: 620, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(3), x: 4600, y: 0, rx: 880, ry: 1120, bridge: true, bridgeDir: 'horizontal' },
+        { name: nameAt(4), x: -4600, y: 0, rx: 880, ry: 1120, bridge: true, bridgeDir: 'horizontal' },
+        { name: nameAt(5), x: 6800, y: 4800, rx: 920, ry: 600, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(6), x: -6800, y: -4800, rx: 920, ry: 600, bridge: true, bridgeDir: 'horizontal' },
+        { name: nameAt(7), x: 13600, y: -6200, rx: 1280, ry: 780, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(8), x: -13800, y: 6400, rx: 1280, ry: 780, bridge: true, bridgeDir: 'horizontal' },
+        { name: nameAt(9), x: 18400, y: 9200, rx: 1380, ry: 840, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(10), x: -18600, y: -9600, rx: 1360, ry: 820, bridge: true, bridgeDir: 'horizontal' },
+      );
+    } else if (this.layoutArchetype === 'twin_citadels') {
+      // Dramatic central river dividing East & West realms with 9 grand bridges + frontier lakes!
+      for (let i = -4; i <= 4; i++) {
+        this.ponds.push({
+          name: nameAt(i + 4),
+          x: i === 0 ? 1550 : 0,
+          y: i * 3200 + (i === 0 ? 520 : 0),
+          rx: 820,
+          ry: 1050,
+          bridge: true,
+          bridgeDir: 'horizontal',
+        });
+      }
+      this.ponds.push(
+        { name: nameAt(9), x: 13200, y: -4200, rx: 1240, ry: 780, bridge: true, bridgeDir: 'vertical' },
+        { name: nameAt(10), x: -13200, y: 4200, rx: 1240, ry: 780, bridge: true, bridgeDir: 'vertical' },
+      );
+    } else {
+      // Guarantee 2 scenic Crossroads Lakes first, then 9-12 outer frontier lakes!
+      const nearA = rotBase + 0.52;
+      this.ponds.push(
+        {
+          name: nameAt(0),
+          x: Math.round(Math.cos(nearA) * 1650),
+          y: Math.round(Math.sin(nearA) * 1150),
+          rx: 660,
+          ry: 430,
+          bridge: true,
+          bridgeDir: 'vertical',
+        },
+        {
+          name: nameAt(1),
+          x: Math.round(-Math.cos(nearA) * 1850),
+          y: Math.round(-Math.sin(nearA) * 1250),
+          rx: 620,
+          ry: 410,
+          bridge: true,
+          bridgeDir: 'horizontal',
+        },
+      );
+      const pondCount = 9 + (this.worldId % 4);
+      for (let i = 0; i < pondCount; i++) {
+        const a = rotBase + i * 1.72 + 0.45;
+        const dist = 2800 + b25Hash(i, 31, this.worldId) * 19500;
+        const px = Math.cos(a) * dist;
+        const py = Math.sin(a) * dist * 0.78;
+        if (this.friends.some((f) => Math.hypot(px - f.spec.x, py - f.spec.y) < 1650)) continue;
+        this.ponds.push({
+          name: nameAt(i + 2),
+          x: Math.round(px),
+          y: Math.round(py),
+          rx: 780 + Math.round(b25Hash(i, 17, this.worldId) * 620),
+          ry: 520 + Math.round(b25Hash(i, 23, this.worldId) * 420),
+          bridge: true,
+          bridgeDir: i % 2 === 0 ? 'horizontal' : 'vertical',
+        });
+      }
+    }
+
+    // Ensure no bridged lake overlaps the unbridged Grand River channel
+    this.ponds = this.ponds.filter((po) => {
+      const ry = this.grandRiverYAt(po.x);
+      const minSep = po.ry + (this.grandRiver?.halfWidth ?? 245) + 260;
+      return Math.abs(po.y - ry) >= minSep;
+    });
+
+    const nudgeClearOfRiver = (x: number, y: number, pad = 160): [number, number] => {
+      const ry = this.grandRiverYAt(x);
+      const minSep = (this.grandRiver?.halfWidth ?? 245) + pad;
+      if (Math.abs(y - ry) < minSep) {
+        return [Math.round(x), Math.round(y <= ry ? ry - minSep : ry + minSep)];
+      }
+      return [Math.round(x), Math.round(y)];
+    };
+
+    // World-themed monumental landmark props framing crossroads, sanctuaries & roads!
+    this.landmarkProps = [];
+    for (let i = 0; i < 4; i++) {
+      const a = rotBase + (i / 4) * Math.PI * 2 + Math.PI / 4;
+      this.landmarkProps.push({
+        x: Math.round(Math.cos(a) * 820),
+        y: Math.round(Math.sin(a) * 680),
+        kind: this.landmarkKind,
+        sc: 1.05,
+      });
+    }
+    this.friends.forEach((f, idx) => {
+      this.landmarkProps.push({
+        x: f.spec.x - 420,
+        y: f.spec.y - 360,
+        kind: this.landmarkKind,
+        sc: idx === 4 ? 1.45 : 1.15,
+      });
+      this.landmarkProps.push({
+        x: f.spec.x + 420,
+        y: f.spec.y - 360,
+        kind: this.landmarkKind,
+        sc: idx === 4 ? 1.45 : 1.15,
+      });
+    });
 
     // MULTI-TYPE PUZZLES across the vast world:
     // Puzzles 0, 1, 2: Rune Seal Pillar Triads unlocking Rukia, Chad, Renji cages!
@@ -741,35 +1356,420 @@ export class Bleach25DEngine {
       });
     });
 
-    // Puzzle 3: Reiatsu Crystal Switch Array (strike 4 glowing crystals near Crossroads & East!)
-    this.crystals = [
+    // Puzzle 3: Expanded Reiatsu Crystal Switch Array (8 glowing crystals spanning Crossroads & frontier!)
+    const rawCrystals = [
       { id: 0, puzzleId: 3, x: -580, y: 120, color: '#22d3ee', active: false, hitFlash: 0 },
       { id: 1, puzzleId: 3, x: 580, y: 120, color: '#22d3ee', active: false, hitFlash: 0 },
       { id: 2, puzzleId: 3, x: this.friends[1].spec.x - 420, y: this.friends[1].spec.y + 340, color: '#f472b6', active: false, hitFlash: 0 },
       { id: 3, puzzleId: 3, x: this.friends[1].spec.x + 420, y: this.friends[1].spec.y + 340, color: '#f472b6', active: false, hitFlash: 0 },
+      { id: 4, puzzleId: 3, x: 3400, y: -1800, color: '#38bdf8', active: false, hitFlash: 0 },
+      { id: 5, puzzleId: 3, x: -3600, y: 2100, color: '#38bdf8', active: false, hitFlash: 0 },
+      { id: 6, puzzleId: 3, x: 7800, y: 2600, color: '#a855f7', active: false, hitFlash: 0 },
+      { id: 7, puzzleId: 3, x: -8200, y: -2800, color: '#a855f7', active: false, hitFlash: 0 },
     ];
+    this.crystals = rawCrystals.map((c) => {
+      const [nx, ny] = nudgeClearOfRiver(c.x, c.y, 150);
+      return { ...c, x: nx, y: ny };
+    });
 
-    // Puzzle 4: Golden Pressure Seal Plates (step onto synchronized runes near Crossroads & South-East!)
-    this.plates = [
+    // Puzzle 4: Expanded Golden Pressure Seal Plates (8 synchronized runes!)
+    const rawPlates = [
       { id: 0, puzzleId: 4, x: -320, y: 660, color: '#facc15', pressed: false, timer: 0 },
       { id: 1, puzzleId: 4, x: 320, y: 660, color: '#facc15', pressed: false, timer: 0 },
       { id: 2, puzzleId: 4, x: this.friends[3].spec.x - 360, y: this.friends[3].spec.y - 260, color: '#38bdf8', pressed: false, timer: 0 },
       { id: 3, puzzleId: 4, x: this.friends[3].spec.x + 360, y: this.friends[3].spec.y - 260, color: '#38bdf8', pressed: false, timer: 0 },
+      { id: 4, puzzleId: 4, x: 4200, y: 3100, color: '#f59e0b', pressed: false, timer: 0 },
+      { id: 5, puzzleId: 4, x: -4400, y: -3200, color: '#f59e0b', pressed: false, timer: 0 },
+      { id: 6, puzzleId: 4, x: 9400, y: -3900, color: '#4ade80', pressed: false, timer: 0 },
+      { id: 7, puzzleId: 4, x: -9600, y: 4100, color: '#4ade80', pressed: false, timer: 0 },
     ];
+    this.plates = rawPlates.map((pl) => {
+      const [nx, ny] = nudgeClearOfRiver(pl.x, pl.y, 150);
+      return { ...pl, x: nx, y: ny };
+    });
 
-    // Puzzle 5: Sacred Spirit Torii Bells (strike to heal, stun Hollows & spawn bonus orbs!)
-    this.bells = [
+    // Puzzle 5: Expanded Sacred Spirit Torii Bells (7 resonating shrines!)
+    const rawBells = [
       { x: 0, y: -560, rung: false, swing: 0 },
       { x: this.friends[0].spec.x, y: this.friends[0].spec.y - 620, rung: false, swing: 0 },
       { x: this.friends[4].spec.x, y: this.friends[4].spec.y - 650, rung: false, swing: 0 },
+      { x: 2800, y: 1200, rung: false, swing: 0 },
+      { x: -3100, y: -1350, rung: false, swing: 0 },
+      { x: 6800, y: -2400, rung: false, swing: 0 },
+      { x: -7200, y: 2600, rung: false, swing: 0 },
     ];
+    this.bells = rawBells.map((b) => {
+      const [nx, ny] = nudgeClearOfRiver(b.x, b.y, 160);
+      return { ...b, x: nx, y: ny };
+    });
     this.totalPuzzleCount = 6;
+
+    // Solid Japanese village houses, teahouses & cottages around Crossroads, sanctuaries & countryside!
+    this.houses = [];
+    const roofPalette =
+      this.theme.treeStyle === 'snowpine'
+        ? '#475569'
+        : this.theme.treeStyle === 'dead'
+          ? '#451a1a'
+          : this.theme.treeStyle === 'crystal'
+            ? '#312e81'
+            : this.theme.treeStyle === 'palm'
+              ? '#92400e'
+              : '#1e293b';
+    const wallPalette =
+      this.theme.treeStyle === 'dead'
+        ? '#d6d3d1'
+        : this.theme.treeStyle === 'palm'
+          ? '#fef3c7'
+          : '#f8fafc';
+    const trimPalette =
+      this.theme.treeStyle === 'sakura'
+        ? '#78350f'
+        : this.theme.treeStyle === 'crystal'
+          ? '#4338ca'
+          : '#573b26';
+
+    const tryAddHouse = (hx: number, hy: number, kind: B25HouseKind) => {
+      const w = kind === 'teahouse' ? 104 : kind === 'house' ? 88 : 72;
+      const d = kind === 'teahouse' ? 58 : kind === 'house' ? 50 : 44;
+      const h = kind === 'teahouse' ? 142 : kind === 'house' ? 122 : 104;
+      if (Math.abs(hx) > HALF_W - 600 || Math.abs(hy) > HALF_H - 600) return;
+      if (Math.hypot(hx, hy) < 690) return; // keep central Crossroads plaza & spawn/portal clear
+      if (this.isInWater(hx, hy) || this.isInGrandRiver(hx, hy, 140) || this.isNearRoad(hx, hy, 225)) return;
+      if (this.friends.some((f) => Math.hypot(hx - f.spec.x, hy - f.spec.y) < 330)) return;
+      if (this.landmarkProps.some((lm) => Math.hypot(hx - lm.x, hy - lm.y) < 230)) return;
+      if (this.pillars.some((p) => Math.hypot(hx - p.x, hy - p.y) < 185)) return;
+      if (this.crystals.some((c) => Math.hypot(hx - c.x, hy - c.y) < 185)) return;
+      if (this.plates.some((pl) => Math.hypot(hx - pl.x, hy - pl.y) < 185)) return;
+      if (this.bells.some((b) => Math.hypot(hx - b.x, hy - b.y) < 210)) return;
+      if (this.ponds.some((po) => Math.hypot((hx - po.x) / (po.rx + 180), (hy - po.y) / (po.ry + 150)) < 1.0)) return;
+      if (this.houses.some((other) => Math.abs(hx - other.x) < w + other.w + 95 && Math.abs(hy - other.y) < d + other.d + 85)) return;
+      this.houses.push({
+        x: Math.round(hx),
+        y: Math.round(hy),
+        w,
+        d,
+        h,
+        kind,
+        roofColor: roofPalette,
+        wallColor: wallPalette,
+        trimColor: trimPalette,
+      });
+    };
+
+    // Crossroads District Village
+    const crossOffsets: [number, number, B25HouseKind][] = [
+      [-860, -420, 'teahouse'],
+      [860, -420, 'house'],
+      [-940, 380, 'house'],
+      [940, 380, 'teahouse'],
+      [-520, -860, 'cottage'],
+      [540, -840, 'cottage'],
+      [-740, 820, 'cottage'],
+      [760, 820, 'house'],
+    ];
+    for (const [ox, oy, kind] of crossOffsets) {
+      tryAddHouse(ox, oy, kind);
+    }
+
+    // Settlements near each friend sanctuary & along outer scenic districts
+    this.friends.forEach((f, idx) => {
+      const fx = f.spec.x;
+      const fy = f.spec.y;
+      tryAddHouse(fx - 640, fy - 120, idx % 2 === 0 ? 'teahouse' : 'house');
+      tryAddHouse(fx + 650, fy + 140, 'house');
+      tryAddHouse(fx - 260, fy + 640, 'cottage');
+      tryAddHouse(fx + 280, fy - 680, 'cottage');
+    });
+
+    // Lakeside teahouses & cottages around every scenic lake!
+    for (const po of this.ponds) {
+      if (po.bridgeDir === 'horizontal') {
+        tryAddHouse(po.x, po.y - po.ry - 240, 'teahouse');
+        tryAddHouse(po.x - po.rx * 0.55, po.y + po.ry + 240, 'house');
+        tryAddHouse(po.x + po.rx * 0.55, po.y + po.ry + 240, 'cottage');
+      } else {
+        tryAddHouse(po.x - po.rx - 260, po.y, 'teahouse');
+        tryAddHouse(po.x + po.rx + 260, po.y - 180, 'house');
+        tryAddHouse(po.x + po.rx + 260, po.y + 220, 'cottage');
+      }
+    }
+
+    // 4 Solid Navigable Ancient Stone Mazes across the 10x expanded world!
+    this.mazeWalls = [];
+    this.mazeCenters = [];
+    const rawMazeCenters25D: [number, number][] = [
+      [1650, -1080],
+      [-2350, 1280],
+      [6400, 4200],
+      [-8200, -5600],
+    ];
+    rawMazeCenters25D.forEach(([rcx, rcy], mi) => {
+      let mx = rcx;
+      let my = rcy;
+      if (this.ponds.some((po) => Math.hypot((mx - po.x) / (po.rx + 780), (my - po.y) / (po.ry + 720)) < 1.0)) {
+        mx += 1450 * (mi % 2 === 0 ? 1 : -1);
+        my += 1100;
+      }
+      if (this.friends.some((f) => Math.hypot(mx - f.spec.x, my - f.spec.y) < 920)) {
+        mx += 950;
+        my -= 720;
+      }
+      [mx, my] = nudgeClearOfRiver(mx, my, 700);
+      this.mazeCenters.push([mx, my]);
+
+      const grid = 5;
+      const cell = 220;
+      const hw = 16;
+      const wallH = 98;
+      const halfSpan = (grid * cell) * 0.5;
+      const hWalls = Array.from({ length: grid + 1 }, () => Array<boolean>(grid).fill(true));
+      const vWalls = Array.from({ length: grid }, () => Array<boolean>(grid + 1).fill(true));
+      const visited = Array.from({ length: grid }, () => Array<boolean>(grid).fill(false));
+      const stack: [number, number][] = [[2, 2]];
+      visited[2][2] = true;
+      let seed = 1337 + this.worldId * 149 + mi * 83;
+      const nextR = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      while (stack.length > 0) {
+        const [cx, cy] = stack[stack.length - 1];
+        const dirs: [number, number, string][] = [];
+        if (cx > 0 && !visited[cx - 1][cy]) dirs.push([cx - 1, cy, 'L']);
+        if (cx < grid - 1 && !visited[cx + 1][cy]) dirs.push([cx + 1, cy, 'R']);
+        if (cy > 0 && !visited[cx][cy - 1]) dirs.push([cx, cy - 1, 'U']);
+        if (cy < grid - 1 && !visited[cx][cy + 1]) dirs.push([cx, cy + 1, 'D']);
+        if (dirs.length === 0) {
+          stack.pop();
+          continue;
+        }
+        const [nx, ny, d] = dirs[Math.floor(nextR() * dirs.length)];
+        if (d === 'L') vWalls[cy][cx] = false;
+        else if (d === 'R') vWalls[cy][cx + 1] = false;
+        else if (d === 'U') hWalls[cy][cx] = false;
+        else hWalls[cy + 1][cx] = false;
+        visited[nx][ny] = true;
+        stack.push([nx, ny]);
+      }
+      // Open clear North & South grand entry gates + extra cross-opening for mounted horse weaving!
+      hWalls[0][2] = false;
+      hWalls[grid][2] = false;
+      if (mi % 2 === 0) vWalls[2][2] = false;
+      else hWalls[2][1] = false;
+
+      for (let gy = 0; gy <= grid; gy++) {
+        for (let gx = 0; gx < grid; gx++) {
+          if (!hWalls[gy][gx]) continue;
+          this.mazeWalls.push({
+            x: Math.round(mx - halfSpan + gx * cell + cell * 0.5),
+            y: Math.round(my - halfSpan + gy * cell),
+            w: Math.round(cell * 0.5 + hw),
+            d: hw,
+            h: wallH,
+          });
+        }
+      }
+      for (let gy = 0; gy < grid; gy++) {
+        for (let gx = 0; gx <= grid; gx++) {
+          if (!vWalls[gy][gx]) continue;
+          this.mazeWalls.push({
+            x: Math.round(mx - halfSpan + gx * cell),
+            y: Math.round(my - halfSpan + gy * cell + cell * 0.5),
+            w: hw,
+            d: Math.round(cell * 0.5 + hw),
+            h: wallH,
+          });
+        }
+      }
+    });
+
+    for (let i = 0; i < 160; i++) {
+      const a = rotBase + i * 1.618;
+      const dist = 1750 + b25Hash(i, 53, this.worldId + 19) * (HALF_W * 0.82);
+      const hx = Math.cos(a) * dist;
+      const hy = Math.sin(a) * dist * 0.8;
+      if (this.mazeCenters.some(([mx, my]) => Math.hypot(hx - mx, hy - my) < 760)) continue;
+      const kind: B25HouseKind = i % 3 === 0 ? 'teahouse' : i % 3 === 1 ? 'house' : 'cottage';
+      tryAddHouse(hx, hy, kind);
+    }
+
+    // 72 Hidden Treasures, Maze Vault Chests & Ancient Map-Revealing Shrines!
+    const treasureNames = [
+      'Gotei Relic Chest',
+      'Kido Vault Chest',
+      'Zanpakuto Temper Cache',
+      'Seireitei Strongbox',
+      'Hollow Gold Coffer',
+      'Spirit King Shrine',
+      'Urahara Secret Supply',
+      'Royal Guard Stash',
+      'Labyrinth Vault Relic',
+      'Frontier Emperor Chest',
+      'Horizon Legend Coffer',
+      'Celestial Map Shrine',
+    ];
+    let tId = 1;
+    const tryAddTreasure = (tx: number, ty: number, surprise: number, forcedName?: string, skipChecks = false) => {
+      if (this.treasures.length >= 72) return;
+      if (!skipChecks) {
+        if (Math.abs(tx) > HALF_W - 700 || Math.abs(ty) > HALF_H - 700) return;
+        if (this.isInWater(tx, ty) || this.isInGrandRiver(tx, ty, 90)) return;
+        if (this.houses.some((hs) => Math.abs(tx - hs.x) < hs.w + 90 && Math.abs(ty - hs.y) < hs.d + 80)) return;
+        if (this.friends.some((f) => Math.hypot(tx - f.spec.x, ty - f.spec.y) < 280)) return;
+        if (this.treasures.some((o) => Math.hypot(tx - o.x, ty - o.y) < 420)) return;
+      }
+      const kind: 'chest' | 'shrine' = !forcedName && this.treasures.length % 3 === 2 ? 'shrine' : 'chest';
+      this.treasures.push({
+        id: tId++,
+        kind,
+        name: forcedName ?? treasureNames[(tId + this.worldId) % treasureNames.length],
+        x: Math.round(tx),
+        y: Math.round(ty),
+        opened: false,
+        surprise: surprise % 5,
+      });
+    };
+    // Guaranteed Legendary Golden Chest inside the center of EVERY Stone Maze!
+    this.mazeCenters.forEach(([mx, my], mi) => {
+      tryAddTreasure(mx, my, mi === 0 ? 3 : 0, `Labyrinth Vault Chest #${mi + 1}`, true);
+    });
+    tryAddTreasure(520, 420, 3); // Immediate discovery near Crossroads revealing treasure map!
+    tryAddTreasure(-620, 380, 0);
+    for (let li = 0; li < this.ponds.length; li++) {
+      const po = this.ponds[li];
+      tryAddTreasure(po.x + (po.bridgeDir === 'horizontal' ? 0 : po.rx + 180), po.y + (po.bridgeDir === 'horizontal' ? -po.ry - 170 : 0), li % 5);
+    }
+    for (let fi = 0; fi < this.friends.length; fi++) {
+      const f = this.friends[fi].spec;
+      tryAddTreasure(f.x + (fi % 2 === 0 ? 480 : -480), f.y - 360, fi % 5);
+    }
+    for (let i = 0; i < 96 && this.treasures.length < 72; i++) {
+      const ang = rotBase + i * 2.39996;
+      const dist = 1200 + b25Hash(i, 89, this.worldId + 33) * (HALF_W * 0.82);
+      tryAddTreasure(Math.cos(ang) * dist, Math.sin(ang) * dist * 0.78, i % 5);
+    }
+
+    // 4 Named Story Informants (RDR-style trail: Crossroads -> Lake Pier -> Frontier -> Citadel!)
+    const lake0 = this.ponds[0] ?? {
+      name: 'Mirror Soul Lake',
+      x: 1580,
+      y: 580,
+      rx: 680,
+      ry: 440,
+      bridge: true,
+      bridgeDir: 'vertical' as const,
+    };
+    const lake1 = this.ponds[1] ?? lake0;
+    const boatmanX = lake0.x - lake0.rx - 140;
+    const boatmanY = lake0.y + 80;
+    const frontierF = this.friends[2]?.spec ?? this.friends[0].spec;
+    const [scoutX, scoutY] = nudgeClearOfRiver(Math.round(frontierF.x * 0.56), Math.round(frontierF.y * 0.56), 150);
+    const bossF = this.friends[4]?.spec ?? this.friends[this.friends.length - 1].spec;
+    const [sentX, sentY] = nudgeClearOfRiver(Math.round(bossF.x * 0.78), Math.round(bossF.y * 0.78), 150);
+
+    const c1 = formatCompass25D(260, 120, boatmanX, boatmanY);
+    const c2 = formatCompass25D(boatmanX, boatmanY, scoutX, scoutY);
+    const c3 = formatCompass25D(scoutX, scoutY, sentX, sentY);
+    const c4 = formatCompass25D(sentX, sentY, bossF.x, bossF.y);
+
+    this.informants = [
+      {
+        id: 1,
+        chapterIndex: 0,
+        name: 'Watchman Kenji',
+        title: 'Crossroads Outpost Watchman',
+        x: 260,
+        y: 120,
+        coatColor: '#7c2d12',
+        hatColor: '#451a03',
+        accentColor: '#f59e0b',
+        talked: false,
+        nextStopName: `Boatman Jin at ${lake0.name}`,
+        targetX: boatmanX,
+        targetY: boatmanY,
+        lines: [
+          `Traveler, stay alert — ${this.theme.bossName} and their Hollow horde sealed all five sanctuaries across ${this.theme.name}.`,
+          `Our lookouts spotted Boatman Jin docked along the west pier of ${lake0.name} (${c1.label} from here).`,
+          `Cross the plains to the lakeside dock and speak with Jin. He knows the safe bridges and patrol gaps.`,
+        ],
+        lakeIntel: `${lake0.name} is ${c1.label} with a solid bridge and moored boat, and ${lake1.name} hides treasure chests nearby!`,
+        villainIntel: `${this.theme.bossName} guards ${bossF.name} in ${bossF.region}. Rescue your friends along the route before the final duel!`,
+      },
+      {
+        id: 2,
+        chapterIndex: 1,
+        name: 'Boatman Jin',
+        title: `${lake0.name} Ferryman`,
+        x: boatmanX,
+        y: boatmanY,
+        coatColor: '#1e3a5f',
+        hatColor: '#92400e',
+        accentColor: '#38bdf8',
+        talked: false,
+        nextStopName: 'Scout Captain Hana (Frontier Camp)',
+        targetX: scoutX,
+        targetY: scoutY,
+        lines: [
+          `Glad to see a Soul Reaper at ${lake0.name}. Hollow patrols prowl the reeds after sundown.`,
+          `Use the wooden bridge over deep water so you never lose speed mid-crossing.`,
+          `Head ${c2.label} overland to find Scout Captain Hana — she mapped the frontier trail toward ${frontierF.region}.`,
+        ],
+        lakeIntel: `I marked all ${this.ponds.length} lakes and every lakeside village and treasure onto your Tactical Map (press G)!`,
+        villainIntel: `Watch for ${this.theme.bossName}'s crimson shockwave slam ring — use Shunpo (Shift) right before impact to trigger Counter Slow-Mo!`,
+      },
+      {
+        id: 3,
+        chapterIndex: 2,
+        name: 'Scout Captain Hana',
+        title: 'Frontier Cartographer',
+        x: scoutX,
+        y: scoutY,
+        coatColor: '#14532d',
+        hatColor: '#713f12',
+        accentColor: '#4ade80',
+        talked: false,
+        nextStopName: 'Sentinel Toma (Citadel Vanguard)',
+        targetX: sentX,
+        targetY: sentY,
+        lines: [
+          `Right on time. I charted the ridge lines from ${frontierF.region} straight to the outer fortifications.`,
+          `Remember to ignite all 3 Rune Seal Pillars before breaking open any locked friend cages.`,
+          `Ride ${c3.label} toward Sentinel Toma at the Citadel approach — he is watching ${this.theme.bossName}'s fortress.`,
+        ],
+        lakeIntel: `Ancient shrines and treasure chests rest beside every lake and mountain village. Slash them open to upgrade Zangetsu!`,
+        villainIntel: `${this.theme.bossName} rallies every brute near ${bossF.region}. Charge your Bankai gauge (V) on minions before engaging!`,
+      },
+      {
+        id: 4,
+        chapterIndex: 3,
+        name: 'Sentinel Toma',
+        title: 'Citadel Vanguard',
+        x: sentX,
+        y: sentY,
+        coatColor: '#581c87',
+        hatColor: '#1e1b4b',
+        accentColor: '#c084fc',
+        talked: false,
+        nextStopName: `${bossF.region} Citadel & Portal`,
+        targetX: bossF.x,
+        targetY: bossF.y,
+        lines: [
+          `Stay low — ${this.theme.bossName} commands the bastion just ${c4.label} ahead in ${bossF.region}.`,
+          `Shatter the boss, free ${bossF.name} and any remaining friends, and break the last seals.`,
+          `Once all 5 allies stand free, return to the Senkaimon Portal at Crossroads to advance to the next realm!`,
+        ],
+        lakeIntel: `Ring any Sacred Torii Bell nearby to stun surrounding Hollows and heal yourself mid-journey!`,
+        villainIntel: `When ${this.theme.bossName} enters Phase 2 crimson rage, keep moving with Shunpo and unleash Getsuga Tensho (K)!`,
+      },
+    ];
 
     // Spawn Hollows (initial vanguard near Crossroads so action starts fast + guards around every sanctuary!)
     const sc = this.theme.enemyScale;
     let nextId = 1;
     this.hollows = [];
-    const addHollow = (kind: B25HollowKind, x: number, y: number, name: string, baseHp: number) => {
+    const addHollow = (kind: B25HollowKind, rawX: number, rawY: number, name: string, baseHp: number) => {
+      const [x, y] = nudgeClearOfRiver(rawX, rawY, 120);
       const hp = Math.round(baseHp * sc);
       this.hollows.push({
         id: nextId++,
@@ -846,10 +1846,13 @@ export class Bleach25DEngine {
       for (let s = 1; s <= 7; s++) {
         const t = s / 8;
         const wave = Math.sin(s * 1.4 + idx) * 260;
+        const ox = f.spec.x * t + wave;
+        const oy = f.spec.y * t - wave * 0.5;
+        if (this.isInGrandRiver(ox, oy, 30)) continue;
         this.orbs.push({
           id: orbId++,
-          x: f.spec.x * t + wave,
-          y: f.spec.y * t - wave * 0.5,
+          x: ox,
+          y: oy,
           collected: false,
         });
       }
@@ -889,6 +1892,7 @@ export class Bleach25DEngine {
   public startGame() {
     this.resetWorld();
     this.phase = 'PLAYING';
+    this.canvas.style.cursor = 'grab';
     bleachAudio.setCombatMode(false);
     bleachAudio.startMusic();
     this.toast(`Realm ${this.worldId + 1}: ${this.theme.name}`, `${this.theme.subtitle} · 60x Open World · Press M for 20 Worlds`);
@@ -906,6 +1910,40 @@ export class Bleach25DEngine {
       this.speedFlash = 0.7;
     }
     this.toast(`World ${next + 1}/20: ${this.theme.name}`, `${this.theme.subtitle} · Press T to Warp to Objective`);
+    this.emitHud();
+  }
+
+  public selectWeapon(index: number) {
+    const idx = ((index % WEAPONS_25D.length) + WEAPONS_25D.length) % WEAPONS_25D.length;
+    if (this.weaponIndex === idx) return;
+    this.weaponIndex = idx;
+    const wep = WEAPONS_25D[idx];
+    this.spawnRing(this.px, this.py, 110, wep.color, 0.36);
+    this.spawnBurst(this.px, this.py, 26, wep.color, 14, 190, true);
+    this.spawnFloat(this.px, this.py, 74, wep.name.toUpperCase(), wep.color, true);
+    bleachAudio.play('comboChime', 1.1 + idx * 0.1);
+    this.toast(`Weapon Equipped: ${wep.name}`, `Temper Lv.${this.weaponLevel} · Press 1–4 to switch`);
+    this.emitHud();
+  }
+
+  public warpToPoint(wx: number, wy: number) {
+    if (this.phase !== 'PLAYING') return;
+    this.spawnBurst(this.px, this.py, 20, this.theme.accent, 22, 240, true);
+    this.px = Math.max(-HALF_W + 260, Math.min(HALF_W - 260, wx));
+    this.py = Math.max(-HALF_H + 260, Math.min(HALF_H - 260, wy));
+    const resolved = this.resolveObstacles25D(this.px, this.py, this.pz, 18);
+    this.px = resolved.x;
+    this.py = resolved.y;
+    this.camX = this.px;
+    this.camY = this.py;
+    this.camDragX = 0;
+    this.camDragY = 0;
+    this.speedFlash = 0.65;
+    this.invulnTimer = 0.85;
+    this.spawnRing(this.px, this.py, 220, this.theme.accent, 0.55);
+    this.spawnBurst(this.px, this.py, 22, '#fef08a', 22, 260, true);
+    this.spawnFloat(this.px, this.py, 72, 'SHUNPO WARP!', this.theme.accent, true);
+    bleachAudio.play('portalWhoosh');
     this.emitHud();
   }
 
@@ -929,8 +1967,13 @@ export class Bleach25DEngine {
     this.spawnBurst(this.px, this.py, 20, this.theme.accent, 22, 240);
     this.px = Math.max(-HALF_W + 300, Math.min(HALF_W - 300, tx));
     this.py = Math.max(-HALF_H + 300, Math.min(HALF_H - 300, ty));
+    const resolved = this.resolveObstacles25D(this.px, this.py, this.pz, 18);
+    this.px = resolved.x;
+    this.py = resolved.y;
     this.camX = this.px;
     this.camY = this.py;
+    this.camDragX = 0;
+    this.camDragY = 0;
     this.warpCooldown = 2.0;
     this.speedFlash = 0.65;
     this.invulnTimer = 0.85;
@@ -947,7 +1990,45 @@ export class Bleach25DEngine {
     this.stickY = Math.max(-1, Math.min(1, y));
   }
 
-  public triggerAction(kind: 'attack' | 'getsuga' | 'bankai' | 'dash' | 'jump' | 'interact' | 'warp') {
+  public toggleHorseMount() {
+    if (this.phase !== 'PLAYING' || this.activeDialogue) return;
+    if (this.isMounted) {
+      this.isMounted = false;
+      this.isGalloping = false;
+      this.horseX = this.px;
+      this.horseY = this.py;
+      this.horseFacing = this.facing;
+      const safe = this.resolveObstacles25D(
+        Math.max(-HALF_W + 180, Math.min(HALF_W - 180, this.px - this.facing * 68)),
+        Math.max(-HALF_H + 180, Math.min(HALF_H - 180, this.py)),
+        this.pz,
+        18,
+        0,
+        0,
+      );
+      this.px = safe.x;
+      this.py = safe.y;
+      this.spawnBurst(this.horseX, this.horseY, 8, '#e2e8f0', 8, 95);
+      bleachAudio.play('land');
+      this.toast('Dismounted Warhorse', 'Press B anytime to whistle and ride again');
+    } else {
+      if (this.horseWhistleCd > 0) return;
+      this.horseWhistleCd = 0.4;
+      this.isMounted = true;
+      this.isGliding = false;
+      this.horseX = this.px;
+      this.horseY = this.py;
+      this.horseFacing = this.facing;
+      this.horseStamina = Math.max(this.horseStamina, 55);
+      bleachAudio.play('horseWhistle');
+      this.spawnRing(this.px, this.py, 110, '#facc15', 0.48);
+      this.spawnBurst(this.px, this.py, 18, '#fde047', 14, 150, true);
+      this.toast('Mounted Warhorse!', 'Hold Shift to Gallop fast · Space to Jump · B to Dismount');
+    }
+    this.emitHud();
+  }
+
+  public triggerAction(kind: 'attack' | 'getsuga' | 'bankai' | 'dash' | 'jump' | 'interact' | 'warp' | 'horse') {
     if (this.phase !== 'PLAYING') return;
     if (kind === 'attack') this.doSlash();
     else if (kind === 'getsuga') this.doGetsuga();
@@ -956,6 +2037,7 @@ export class Bleach25DEngine {
     else if (kind === 'jump') this.doJump();
     else if (kind === 'interact') this.doInteract();
     else if (kind === 'warp') this.warpToObjective();
+    else if (kind === 'horse') this.toggleHorseMount();
   }
 
   private toast(text: string, sub: string) {
@@ -1010,10 +2092,411 @@ export class Bleach25DEngine {
     return this.theme.name;
   }
 
+  private grandRiverYAt(x: number): number {
+    const r = this.grandRiver;
+    if (!r) return -999999;
+    return (
+      r.yBase +
+      Math.sin(x * r.freq1 + r.phase) * r.amp1 +
+      Math.sin(x * r.freq2 - r.phase * 0.7) * r.amp2
+    );
+  }
+
+  private isInGrandRiver(x: number, y: number, margin = 0): boolean {
+    const r = this.grandRiver;
+    if (!r) return false;
+    return Math.abs(y - this.grandRiverYAt(x)) < r.halfWidth + margin;
+  }
+
   private isInWater(x: number, y: number): boolean {
+    if (this.isInGrandRiver(x, y)) return true;
     for (const p of this.ponds) {
-      if (p.bridge && Math.abs(x - p.x) < 170 && Math.abs(y - p.y) < p.ry + 120) return false;
+      if (p.bridge) {
+        if (p.bridgeDir === 'horizontal') {
+          if (Math.abs(y - p.y) < 170 && Math.abs(x - p.x) < p.rx + 120) return false;
+        } else {
+          if (Math.abs(x - p.x) < 170 && Math.abs(y - p.y) < p.ry + 120) return false;
+        }
+      }
       if (Math.hypot((x - p.x) / p.rx, (y - p.y) / p.ry) < 0.94) return true;
+    }
+    return false;
+  }
+
+  private isNearRoad(x: number, y: number, pad = 165): boolean {
+    for (const f of this.friends) {
+      const l2 = f.spec.x * f.spec.x + f.spec.y * f.spec.y;
+      if (l2 < 1) continue;
+      const t = Math.max(0, Math.min(1, (x * f.spec.x + y * f.spec.y) / l2));
+      if (Math.hypot(x - f.spec.x * t, y - f.spec.y * t) < pad) return true;
+    }
+    return false;
+  }
+
+  private sampleWind(x: number, y: number): { gust: number; lift: number; swell: number } {
+    const w = this.theme.weather;
+    const strength =
+      w === 'lightning' || w === 'sand'
+        ? 1.52
+        : w === 'rain' || w === 'snow'
+          ? 1.24
+          : w === 'leaves' || w === 'sakura'
+            ? 1.12
+            : 0.92;
+    const t = this.elapsed;
+    const swell = Math.sin(x * 0.0014 + y * 0.001 - t * 0.62) * 0.45 + 0.25;
+    const wave1 = Math.sin(x * 0.0029 + y * 0.0019 - t * 1.38);
+    const wave2 = Math.sin(x * 0.0064 - y * 0.0038 - t * 2.25 + 1.4) * 0.34;
+    const gust = (swell + wave1 * 0.58 + wave2) * strength;
+    const lift = (Math.cos(x * 0.0042 + y * 0.0039 - t * 1.85) * 0.42 + Math.sin(t * 0.92 + x * 0.002) * 0.22) * strength;
+    return { gust, lift, swell };
+  }
+
+  private pickTreeSpecies(baseStyle: B25WorldTheme['treeStyle'], h: number): B25RichTreeSpecies {
+    const r = (h * 7.919) % 1;
+    switch (baseStyle) {
+      case 'sakura':
+        if (r < 0.36) return 'sakura';
+        if (r < 0.56) return 'oak';
+        if (r < 0.7) return 'willow';
+        if (r < 0.82) return 'maple';
+        if (r < 0.91) return 'birch';
+        return 'cypress';
+      case 'snowpine':
+        if (r < 0.44) return 'snowpine';
+        if (r < 0.66) return 'pine';
+        if (r < 0.82) return 'birch';
+        if (r < 0.92) return 'cypress';
+        return 'dead';
+      case 'bamboo':
+        if (r < 0.42) return 'bamboo';
+        if (r < 0.6) return 'willow';
+        if (r < 0.75) return 'oak';
+        if (r < 0.86) return 'sakura';
+        if (r < 0.94) return 'cypress';
+        return 'maple';
+      case 'palm':
+        if (r < 0.44) return 'palm';
+        if (r < 0.64) return 'cypress';
+        if (r < 0.8) return 'dead';
+        if (r < 0.92) return 'oak';
+        return 'bamboo';
+      case 'maple':
+        if (r < 0.4) return 'maple';
+        if (r < 0.6) return 'oak';
+        if (r < 0.76) return 'birch';
+        if (r < 0.87) return 'willow';
+        if (r < 0.94) return 'cypress';
+        return 'sakura';
+      case 'willow':
+        if (r < 0.38) return 'willow';
+        if (r < 0.56) return 'bamboo';
+        if (r < 0.72) return 'oak';
+        if (r < 0.85) return 'birch';
+        if (r < 0.94) return 'cypress';
+        return 'maple';
+      case 'dead':
+        if (r < 0.44) return 'dead';
+        if (r < 0.64) return 'cypress';
+        if (r < 0.78) return 'pine';
+        if (r < 0.9) return 'birch';
+        return 'palm';
+      case 'crystal':
+        if (r < 0.42) return 'crystal';
+        if (r < 0.62) return 'cypress';
+        if (r < 0.77) return 'birch';
+        if (r < 0.9) return 'pine';
+        return 'dead';
+      case 'pine':
+      default:
+        if (r < 0.36) return 'pine';
+        if (r < 0.56) return 'cypress';
+        if (r < 0.74) return 'oak';
+        if (r < 0.86) return 'birch';
+        if (r < 0.94) return 'maple';
+        return 'willow';
+    }
+  }
+
+  private getCellProp(cx: number, cy: number): CellPropSpec | null {
+    const hv = b25Hash(cx, cy, this.worldId + 211);
+    if (hv < 0.24) return null;
+    const ox = (b25Hash(cx + 5, cy + 9, this.worldId + 307) - 0.5) * 240;
+    const oy = (b25Hash(cx - 4, cy + 17, this.worldId + 401) - 0.5) * 240;
+    const x = cx * PROP_CELL + ox;
+    const y = cy * PROP_CELL + oy;
+    if (Math.hypot(x, y) < 620 || this.isInWater(x, y) || this.isInGrandRiver(x, y, 55)) return null;
+    if (this.friends.some((f) => Math.hypot(x - f.spec.x, y - f.spec.y) < 520)) return null;
+    if (this.isNearRoad(x, y, 165)) return null;
+    if (this.houses.some((hs) => Math.abs(x - hs.x) < hs.w + 95 && Math.abs(y - hs.y) < hs.d + 85)) return null;
+    const sc = 0.85 + hv * 0.65;
+    const kind: CellPropSpec['kind'] = hv > 0.91 ? 'lantern' : hv > 0.82 ? 'rock' : 'tree';
+    const seed = b25Hash(cx * 3 + 7, cy * 5 - 11, this.worldId + 509);
+    const species = this.pickTreeSpecies(this.theme.treeStyle, seed);
+    return { x, y, sc, kind, species, seed };
+  }
+
+  private pushOutEllipse(
+    px: number,
+    py: number,
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    bodyR: number,
+  ): { x: number; y: number; nx: number; ny: number } | null {
+    const erx = rx + bodyR;
+    const ery = ry + bodyR * 0.72;
+    const dx = px - cx;
+    const dy = py - cy;
+    const nx = dx / erx;
+    const ny = dy / ery;
+    const d2 = nx * nx + ny * ny;
+    if (d2 >= 1) return null;
+    if (d2 < 1e-6) {
+      return { x: cx, y: cy + ery, nx: 0, ny: 1 };
+    }
+    const d = Math.sqrt(d2);
+    const outX = cx + (nx / d) * erx;
+    const outY = cy + (ny / d) * ery;
+    const gnLen = Math.max(1e-5, Math.hypot(outX - cx, outY - cy));
+    return {
+      x: outX,
+      y: outY,
+      nx: (outX - cx) / gnLen,
+      ny: (outY - cy) / gnLen,
+    };
+  }
+
+  private pushOutBox(
+    px: number,
+    py: number,
+    bx: number,
+    by: number,
+    hw: number,
+    hd: number,
+    bodyR: number,
+  ): { x: number; y: number; nx: number; ny: number } | null {
+    const clX = Math.max(bx - hw, Math.min(bx + hw, px));
+    const clY = Math.max(by - hd, Math.min(by + hd, py));
+    const dx = px - clX;
+    const dy = py - clY;
+    const dist = Math.hypot(dx, dy);
+    if (dist >= bodyR) return null;
+    if (dist > 1e-4) {
+      const nx = dx / dist;
+      const ny = dy / dist;
+      return { x: clX + nx * bodyR, y: clY + ny * bodyR, nx, ny };
+    }
+    const penL = px - (bx - hw);
+    const penR = bx + hw - px;
+    const penT = py - (by - hd);
+    const penB = by + hd - py;
+    const minP = Math.min(penL, penR, penT, penB);
+    if (minP === penL) return { x: bx - hw - bodyR, y: py, nx: -1, ny: 0 };
+    if (minP === penR) return { x: bx + hw + bodyR, y: py, nx: 1, ny: 0 };
+    if (minP === penT) return { x: px, y: by - hd - bodyR, nx: 0, ny: -1 };
+    return { x: px, y: by + hd + bodyR, nx: 0, ny: 1 };
+  }
+
+  private resolveObstacles25D(
+    x: number,
+    y: number,
+    z: number,
+    bodyR: number,
+    vx = 0,
+    vy = 0,
+  ): { x: number; y: number; vx: number; vy: number } {
+    let rx = x;
+    let ry = y;
+    let rvx = vx;
+    let rvy = vy;
+
+    const applyHit = (hit: { x: number; y: number; nx: number; ny: number } | null) => {
+      if (!hit) return;
+      rx = hit.x;
+      ry = hit.y;
+      const vn = rvx * hit.nx + rvy * hit.ny;
+      if (vn < 0) {
+        rvx -= vn * hit.nx;
+        rvy -= vn * hit.ny;
+      }
+    };
+
+    for (let pass = 0; pass < 2; pass++) {
+      // 1. Solid Japanese houses, teahouses & cottages
+      for (const h of this.houses) {
+        if (Math.abs(rx - h.x) > h.w + bodyR + 40 || Math.abs(ry - h.y) > h.d + bodyR + 40) continue;
+        applyHit(this.pushOutBox(rx, ry, h.x, h.y - 6, h.w, h.d, bodyR));
+      }
+
+      // 1b. Solid Ancient Stone Maze Walls
+      for (const mw of this.mazeWalls) {
+        if (z >= mw.h) continue;
+        if (Math.abs(rx - mw.x) > mw.w + bodyR + 18 || Math.abs(ry - mw.y) > mw.d + bodyR + 18) continue;
+        applyHit(this.pushOutBox(rx, ry, mw.x, mw.y, mw.w, mw.d, bodyR));
+      }
+
+      // 2. Deterministic Trees, Rocks & Stone Lanterns in 3x3 surrounding cells
+      const pcx = Math.floor(rx / PROP_CELL);
+      const pcy = Math.floor(ry / PROP_CELL);
+      for (let cx = pcx - 1; cx <= pcx + 1; cx++) {
+        for (let cy = pcy - 1; cy <= pcy + 1; cy++) {
+          const prop = this.getCellProp(cx, cy);
+          if (!prop) continue;
+          if (prop.kind === 'rock') {
+            if (z > 32 * prop.sc) continue;
+            applyHit(this.pushOutEllipse(rx, ry, prop.x, prop.y - 4 * prop.sc, 29 * prop.sc, 14 * prop.sc, bodyR));
+          } else if (prop.kind === 'lantern') {
+            if (z > 64 * prop.sc) continue;
+            applyHit(this.pushOutEllipse(rx, ry, prop.x, prop.y, 14 * prop.sc, 9 * prop.sc, bodyR));
+          } else {
+            const trunkRx =
+              prop.species === 'crystal'
+                ? 24 * prop.sc
+                : prop.species === 'bamboo'
+                  ? 18 * prop.sc
+                  : 19 * prop.sc;
+            const trunkRy =
+              prop.species === 'crystal'
+                ? 13 * prop.sc
+                : prop.species === 'bamboo'
+                  ? 10 * prop.sc
+                  : 11 * prop.sc;
+            applyHit(this.pushOutEllipse(rx, ry, prop.x, prop.y, trunkRx, trunkRy, bodyR));
+          }
+        }
+      }
+
+      // 3. Monumental Landmarks
+      for (const lm of this.landmarkProps) {
+        if (Math.abs(rx - lm.x) > 130 * lm.sc || Math.abs(ry - lm.y) > 90 * lm.sc) continue;
+        if (lm.kind === 'torii') {
+          applyHit(this.pushOutEllipse(rx, ry, lm.x - 38 * lm.sc, lm.y, 10 * lm.sc, 7 * lm.sc, bodyR));
+          applyHit(this.pushOutEllipse(rx, ry, lm.x + 38 * lm.sc, lm.y, 10 * lm.sc, 7 * lm.sc, bodyR));
+        } else if (lm.kind === 'ruin_arch') {
+          applyHit(this.pushOutEllipse(rx, ry, lm.x - 36 * lm.sc, lm.y, 13 * lm.sc, 8 * lm.sc, bodyR));
+          applyHit(this.pushOutEllipse(rx, ry, lm.x + 36 * lm.sc, lm.y, 13 * lm.sc, 8 * lm.sc, bodyR));
+        } else if (lm.kind === 'pyramid') {
+          applyHit(this.pushOutBox(rx, ry, lm.x, lm.y - 8, 62 * lm.sc, 20 * lm.sc, bodyR));
+        } else if (lm.kind === 'pagoda') {
+          applyHit(this.pushOutBox(rx, ry, lm.x, lm.y - 6, 44 * lm.sc, 20 * lm.sc, bodyR));
+        } else if (lm.kind === 'obelisk') {
+          applyHit(this.pushOutEllipse(rx, ry, lm.x, lm.y, 28 * lm.sc, 14 * lm.sc, bodyR));
+        } else {
+          applyHit(this.pushOutEllipse(rx, ry, lm.x, lm.y, 32 * lm.sc, 16 * lm.sc, bodyR));
+        }
+      }
+
+      // 4. Senkaimon Portal Torii Posts & Spirit Bell Posts
+      applyHit(this.pushOutEllipse(rx, ry, this.portalX - 77, this.portalY, 13, 9, bodyR));
+      applyHit(this.pushOutEllipse(rx, ry, this.portalX + 77, this.portalY, 13, 9, bodyR));
+      for (const b of this.bells) {
+        if (Math.abs(rx - b.x) > 85 || Math.abs(ry - b.y) > 55) continue;
+        applyHit(this.pushOutEllipse(rx, ry, b.x - 32, b.y, 9, 7, bodyR));
+        applyHit(this.pushOutEllipse(rx, ry, b.x + 32, b.y, 9, 7, bodyR));
+      }
+
+      // 5. Rune Seal Pillars, Reiatsu Crystals & Locked Friend Cages
+      for (const p of this.pillars) {
+        if (Math.abs(rx - p.x) > 65 || Math.abs(ry - p.y) > 55) continue;
+        applyHit(this.pushOutBox(rx, ry, p.x, p.y - 4, 16, 10, bodyR));
+      }
+      for (const c of this.crystals) {
+        if (Math.abs(rx - c.x) > 65 || Math.abs(ry - c.y) > 55) continue;
+        applyHit(this.pushOutEllipse(rx, ry, c.x, c.y, 18, 10, bodyR));
+      }
+      for (const f of this.friends) {
+        if (f.rescued || f.cageHp <= 0) continue;
+        if (Math.abs(rx - f.spec.x) > 90 || Math.abs(ry - f.spec.y) > 75) continue;
+        applyHit(this.pushOutEllipse(rx, ry, f.spec.x, f.spec.y, 38, 22, bodyR));
+      }
+
+      // 6. Solid Wooden Bridge Side-Railings & Deep Lake Water Barriers (cannot pass through bridge rails or deep lakes!)
+      for (const p of this.ponds) {
+        let onBridge = false;
+        if (p.bridge) {
+          if (p.bridgeDir === 'horizontal') {
+            const bw = p.rx + 58;
+            if (Math.abs(rx - p.x) <= bw && Math.abs(ry - p.y) < 104) onBridge = true;
+            if (Math.abs(rx - p.x) <= bw + bodyR && z < 46) {
+              applyHit(this.pushOutBox(rx, ry, p.x, p.y - 105, bw, 9, bodyR));
+              applyHit(this.pushOutBox(rx, ry, p.x, p.y + 105, bw, 9, bodyR));
+            }
+          } else {
+            const bd = p.ry + 58;
+            if (Math.abs(ry - p.y) <= bd && Math.abs(rx - p.x) < 104) onBridge = true;
+            if (Math.abs(ry - p.y) <= bd + bodyR && z < 46) {
+              applyHit(this.pushOutBox(rx, ry, p.x - 105, p.y, 9, bd, bodyR));
+              applyHit(this.pushOutBox(rx, ry, p.x + 105, p.y, 9, bd, bodyR));
+            }
+          }
+        }
+        if (!onBridge && z < 18) {
+          applyHit(this.pushOutEllipse(rx, ry, p.x, p.y, p.rx * 0.72, p.ry * 0.72, bodyR));
+        }
+      }
+
+      // 7. Solid un-penetrable parked Warhorse (3 overlapping ellipses covering haunches, barrel & chest)
+      if (!this.isMounted && z < 56) {
+        if (Math.abs(rx - this.horseX) < 110 + bodyR && Math.abs(ry - this.horseY) < 60 + bodyR) {
+          const f = this.horseFacing >= 0 ? 1 : -1;
+          applyHit(this.pushOutEllipse(rx, ry, this.horseX - f * 22, this.horseY - 2, 16, 13, bodyR));
+          applyHit(this.pushOutEllipse(rx, ry, this.horseX, this.horseY - 2, 22, 14, bodyR));
+          applyHit(this.pushOutEllipse(rx, ry, this.horseX + f * 22, this.horseY - 2, 16, 13, bodyR));
+        }
+      }
+    }
+
+    return { x: rx, y: ry, vx: rvx, vy: rvy };
+  }
+
+  private hitsObstacle25D(x: number, y: number, r: number): boolean {
+    for (const h of this.houses) {
+      if (this.pushOutBox(x, y, h.x, h.y - 6, h.w, h.d, r)) return true;
+    }
+    for (const mw of this.mazeWalls) {
+      if (this.pushOutBox(x, y, mw.x, mw.y, mw.w, mw.d, r)) return true;
+    }
+    for (const p of this.ponds) {
+      if (!p.bridge) continue;
+      if (p.bridgeDir === 'horizontal') {
+        const bw = p.rx + 58;
+        if (this.pushOutBox(x, y, p.x, p.y - 105, bw, 9, r) || this.pushOutBox(x, y, p.x, p.y + 105, bw, 9, r)) return true;
+      } else {
+        const bd = p.ry + 58;
+        if (this.pushOutBox(x, y, p.x - 105, p.y, 9, bd, r) || this.pushOutBox(x, y, p.x + 105, p.y, 9, bd, r)) return true;
+      }
+    }
+    const pcx = Math.floor(x / PROP_CELL);
+    const pcy = Math.floor(y / PROP_CELL);
+    for (let cx = pcx - 1; cx <= pcx + 1; cx++) {
+      for (let cy = pcy - 1; cy <= pcy + 1; cy++) {
+        const prop = this.getCellProp(cx, cy);
+        if (!prop) continue;
+        if (prop.kind === 'rock') {
+          if (this.pushOutEllipse(x, y, prop.x, prop.y - 4 * prop.sc, 29 * prop.sc, 14 * prop.sc, r)) return true;
+        } else if (prop.kind === 'lantern') {
+          if (this.pushOutEllipse(x, y, prop.x, prop.y, 14 * prop.sc, 9 * prop.sc, r)) return true;
+        } else {
+          if (this.pushOutEllipse(x, y, prop.x, prop.y, 18 * prop.sc, 10 * prop.sc, r)) return true;
+        }
+      }
+    }
+    for (const lm of this.landmarkProps) {
+      if (lm.kind === 'torii' || lm.kind === 'ruin_arch') {
+        if (
+          this.pushOutEllipse(x, y, lm.x - 37 * lm.sc, lm.y, 11 * lm.sc, 8 * lm.sc, r) ||
+          this.pushOutEllipse(x, y, lm.x + 37 * lm.sc, lm.y, 11 * lm.sc, 8 * lm.sc, r)
+        ) {
+          return true;
+        }
+      } else if (this.pushOutEllipse(x, y, lm.x, lm.y, 38 * lm.sc, 18 * lm.sc, r)) {
+        return true;
+      }
+    }
+    for (const p of this.pillars) {
+      if (this.pushOutBox(x, y, p.x, p.y - 4, 16, 10, r)) return true;
     }
     return false;
   }
@@ -1153,36 +2636,124 @@ export class Bleach25DEngine {
     }
 
     const desiredAngle = Math.atan2(this.lockY - this.py, this.lockX - this.px);
-    // Smooth shortest-angle turn so Ichigo naturally keeps eyes & blade locked onto threats/goals!
+    // Smooth shortest-angle turn toward threat/goal for targeting rays
     let diff = desiredAngle - this.lookAngle;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
     this.lookAngle += diff * 0.24;
     this.aimAngle = this.lookAngle;
-    if (Math.abs(Math.cos(this.lookAngle)) > 0.08) {
+    // Only turn character facing toward target when standing still in immediate combat or mid-swing (never moonwalk while moving!)
+    const combatClose =
+      (this.lockKind === 'danger' || this.lockKind === 'enemy') &&
+      Math.hypot(this.lockX - this.px, this.lockY - this.py) < 480;
+    const movingOnFoot = Math.hypot(this.pvx, this.pvy) > 24;
+    if (!this.isMounted && (this.attackTimer > 0 || (!movingOnFoot && combatClose)) && Math.abs(Math.cos(this.lookAngle)) > 0.08) {
       this.facing = Math.cos(this.lookAngle) >= 0 ? 1 : -1;
+    }
+  }
+
+  private openTreasure(t: TreasureEntity) {
+    if (t.opened) return;
+    t.opened = true;
+    this.treasuresFound += 1;
+    this.score += 320;
+    this.spawnRing(t.x, t.y, 190, '#fde047', 0.55);
+    this.spawnBurst(t.x, t.y, 34, '#fde047', 26, 260, true);
+    bleachAudio.play('puzzleSolved');
+
+    if (t.surprise === 0) {
+      this.weaponLevel += 1;
+      const wep = WEAPONS_25D[this.weaponIndex];
+      this.spawnFloat(t.x, t.y, 82, `TEMPER LV.${this.weaponLevel}!`, wep.color, true);
+      this.toast(`${t.name}: Weapon Tempered!`, `${wep.name} upgraded to Lv.${this.weaponLevel} (+14% Power)!`);
+    } else if (t.surprise === 1) {
+      this.bankaiCharge = 100;
+      this.sp = this.maxSp;
+      this.spawnFloat(t.x, t.y, 82, 'BANKAI 100%!', '#ef4444', true);
+      this.toast(`${t.name}: Spirit Surge!`, 'Bankai Gauge & SP restored to 100% — press V!');
+    } else if (t.surprise === 2) {
+      this.score += 420;
+      for (let k = -1; k <= 1; k += 2) {
+        const bx = t.x + k * 140;
+        const by = t.y + 90;
+        const hp = Math.round(115 * this.theme.enemyScale);
+        this.hollows.push({
+          id: 9000 + t.id * 10 + (k + 1),
+          kind: 'brute',
+          name: 'Treasure Mimic Guard',
+          x: bx,
+          y: by,
+          vx: 0,
+          vy: 0,
+          facing: -k,
+          hp,
+          maxHp: hp,
+          alive: true,
+          hitFlash: 0,
+          cooldown: 0.9,
+          windup: 0,
+          ceroCharge: 0,
+          slamWarn: 0,
+          stunTimer: 0,
+          homeX: bx,
+          homeY: by,
+        });
+      }
+      for (let o = -1; o <= 1; o++) {
+        this.orbs.push({ id: 9000 + t.id * 10 + o, x: t.x + o * 60, y: t.y - 55, collected: false });
+      }
+      this.spawnFloat(t.x, t.y, 82, 'MIMIC AMBUSH +420!', '#f97316', true);
+      this.toast(`${t.name}: Hollow Ambush!`, 'Defeat the Mimic Guards & collect bonus Soul Orbs!');
+    } else if (t.surprise === 3 || t.kind === 'shrine') {
+      this.treasuresRevealed = true;
+      this.score += t.kind === 'shrine' ? 350 : 0;
+      this.spawnFloat(t.x, t.y, 82, 'TREASURE MAP!', '#38bdf8', true);
+      this.toast(`${t.name}: Ancient Map Unrolled!`, `All ${this.treasures.length} Treasures & Shrines revealed on Tactical Map [G]!`);
+    } else {
+      this.maxHp += 15;
+      this.hp = this.maxHp;
+      this.score += 450;
+      this.spawnFloat(t.x, t.y, 82, 'MAX HP +15!', '#4ade80', true);
+      this.toast(`${t.name}: Soul Blessing!`, `Full heal + permanent Max HP increased to ${this.maxHp}!`);
     }
   }
 
   private doSlash() {
     if (this.attackTimer > 0.06) return;
+    const wep = WEAPONS_25D[this.weaponIndex];
     this.attackCombo = (this.attackCombo + 1) % 3;
-    this.attackDur = this.bankaiActive ? 0.2 : this.attackCombo === 2 ? 0.34 : 0.24;
+    const speedFactor = this.weaponIndex === 1 ? 0.86 : 1.0;
+    this.attackDur = (this.bankaiActive ? 0.2 : this.attackCombo === 2 ? 0.34 : 0.24) * speedFactor;
     this.attackTimer = this.attackDur;
     this.attackHitIds.clear();
-    // Snap blade toward active enemy/danger/objective!
-    this.aimAngle = this.lookAngle;
-    this.facing = Math.cos(this.aimAngle) >= 0 ? 1 : -1;
+    // Snap blade toward immediate enemy if nearby; otherwise slash forward in travel/facing direction!
+    const combatLock =
+      (this.lockKind === 'danger' || this.lockKind === 'enemy') &&
+      Math.hypot(this.lockX - this.px, this.lockY - this.py) < 560;
+    const moveSpd = Math.hypot(this.pvx, this.pvy);
+    const travelAng = moveSpd > 30 ? Math.atan2(this.pvy, this.pvx) : this.facing >= 0 ? 0 : Math.PI;
+    this.aimAngle = combatLock ? this.lookAngle : travelAng;
+    if (!this.isMounted && combatLock && Math.abs(Math.cos(this.aimAngle)) > 0.08) {
+      this.facing = Math.cos(this.aimAngle) >= 0 ? 1 : -1;
+    }
     const lunge = this.attackCombo === 2 ? 240 : 140;
-    this.pvx += Math.cos(this.aimAngle) * lunge;
-    this.pvy += Math.sin(this.aimAngle) * lunge;
+    if (this.isMounted) {
+      // While riding, keep horse charging forward instead of lunging backwards
+      const aimX = Math.cos(this.aimAngle);
+      const fwdX = aimX * this.horseFacing >= -0.15 ? aimX : this.horseFacing * 0.45;
+      this.pvx += fwdX * lunge * 0.65;
+      this.pvy += Math.sin(this.aimAngle) * lunge * 0.65;
+    } else {
+      this.pvx += Math.cos(this.aimAngle) * lunge;
+      this.pvy += Math.sin(this.aimAngle) * lunge;
+    }
     bleachAudio.play(this.attackCombo === 2 ? 'slashHeavy' : 'slash');
-    const slashCol = this.bankaiActive ? '#ef4444' : this.counterBuff ? '#fde047' : '#38bdf8';
+    const slashCol = this.bankaiActive ? '#ef4444' : this.counterBuff ? '#fde047' : wep.color;
     this.slashTrails.push({
       x: this.px,
       y: this.py,
       angle: this.aimAngle,
-      radius: this.bankaiActive ? 116 : this.attackCombo === 2 ? 106 : 92,
+      radius: (this.bankaiActive ? 116 : this.attackCombo === 2 ? 106 : 92) + wep.rangeBonus * 0.5,
       color: slashCol,
       life: this.attackCombo === 2 ? 0.3 : 0.22,
       maxLife: this.attackCombo === 2 ? 0.3 : 0.22,
@@ -1232,7 +2803,12 @@ export class Bleach25DEngine {
   }
 
   private checkMeleePuzzles() {
-    const reach = this.bankaiActive ? 185 : 150;
+    const reach = (this.bankaiActive ? 185 : 150) + WEAPONS_25D[this.weaponIndex].rangeBonus;
+    for (const t of this.treasures) {
+      if (!t.opened && Math.hypot(t.x - this.px, t.y - this.py) < reach) {
+        this.openTreasure(t);
+      }
+    }
     // Strike Reiatsu Crystals to activate them!
     for (const c of this.crystals) {
       if (c.active) continue;
@@ -1293,32 +2869,53 @@ export class Bleach25DEngine {
   private doGetsuga() {
     if (this.getsugaCooldown > 0 || this.sp < 18) return;
     this.sp -= 18;
+    const wep = WEAPONS_25D[this.weaponIndex];
     this.getsugaCooldown = this.bankaiActive ? 0.34 : 0.62;
-    const angle = this.lookAngle;
-    const spd = this.bankaiActive ? 960 : 780;
-    this.waves.push({
-      x: this.px + Math.cos(angle) * 44,
-      y: this.py + Math.sin(angle) * 44,
-      vx: Math.cos(angle) * spd,
-      vy: Math.sin(angle) * spd,
-      angle,
-      life: 1.25,
-      maxLife: 1.25,
-      bankai: this.bankaiActive,
-      hitIds: new Set(),
-    });
-    this.facing = Math.cos(angle) >= 0 ? 1 : -1;
+    const combatLock =
+      (this.lockKind === 'danger' || this.lockKind === 'enemy') &&
+      Math.hypot(this.lockX - this.px, this.lockY - this.py) < 720;
+    const moveSpd = Math.hypot(this.pvx, this.pvy);
+    const angle = combatLock
+      ? this.lookAngle
+      : moveSpd > 30
+        ? Math.atan2(this.pvy, this.pvx)
+        : this.facing >= 0
+          ? 0
+          : Math.PI;
+    const spd = (this.bankaiActive ? 960 : 780) + (this.weaponIndex === 3 ? 160 : 0);
+    const col = this.bankaiActive ? '#ef4444' : wep.color;
+    const offsets =
+      this.weaponIndex === 2 ? [-0.22, 0, 0.22] : this.weaponIndex === 1 ? [-0.08, 0.08] : [0];
+    for (const off of offsets) {
+      const a = angle + off;
+      this.waves.push({
+        x: this.px + Math.cos(a) * 44,
+        y: this.py + Math.sin(a) * 44,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        angle: a,
+        life: 1.25,
+        maxLife: 1.25,
+        bankai: this.bankaiActive,
+        waveColor: col,
+        chill: this.weaponIndex === 3,
+        hitIds: new Set(),
+      });
+    }
+    if (!this.isMounted) {
+      this.facing = Math.cos(angle) >= 0 ? 1 : -1;
+    }
     this.speedFlash = 0.52;
     this.impactFlash = Math.max(this.impactFlash, this.bankaiActive ? 0.34 : 0.18);
     this.camShake = Math.max(this.camShake, this.bankaiActive ? 9.5 : 5.5);
-    this.spawnRing(this.px, this.py, this.bankaiActive ? 175 : 120, this.bankaiActive ? '#ef4444' : '#38bdf8', 0.42);
-    this.spawnBurst(this.px, this.py, 28, this.bankaiActive ? '#ef4444' : '#7dd3fc', 20, 290, true);
-    this.spawnSparks(this.px + Math.cos(angle) * 42, this.py + Math.sin(angle) * 32, 32, this.bankaiActive ? '#ef4444' : '#7dd3fc', 12);
+    this.spawnRing(this.px, this.py, this.bankaiActive ? 175 : 120, col, 0.42);
+    this.spawnBurst(this.px, this.py, 28, col, 20, 290, true);
+    this.spawnSparks(this.px + Math.cos(angle) * 42, this.py + Math.sin(angle) * 32, 32, col, 12);
     if (this.bankaiActive) {
       this.spawnLightningBolt(this.px, this.py - 260, this.px + Math.cos(angle) * 60, this.py + Math.sin(angle) * 40, '#ef4444', 4);
     }
     bleachAudio.play('getsuga');
-    this.toast(this.bankaiActive ? 'GETSUGA KUROI!' : 'GETSUGA TENSHO!', this.bankaiActive ? 'Bankai Crimson Crescent!' : 'Reiatsu Wave Unleashed');
+    this.toast(this.bankaiActive ? 'GETSUGA KUROI!' : `${wep.name.toUpperCase()} WAVE!`, this.bankaiActive ? 'Bankai Crimson Crescent!' : 'Reiatsu Wave Unleashed');
   }
 
   private doBankai() {
@@ -1385,14 +2982,25 @@ export class Bleach25DEngine {
   }
 
   private doJump() {
+    if (this.isSwimming || (this.isMounted && this.isInWaterNow)) {
+      this.pvz = this.isMounted ? 560 : 470;
+      this.grounded = false;
+      this.isSwimming = false;
+      this.isGliding = false;
+      this.squash = 0.25;
+      this.spawnRing(this.px, this.py, 88, '#bae6fd', 0.44);
+      this.spawnBurst(this.px, this.py, 8, '#e0f2fe', 16, 175, true);
+      bleachAudio.play('waterSplash', 1.15);
+      return;
+    }
     if (this.grounded) {
-      this.pvz = this.bankaiActive ? 540 : 480;
+      this.pvz = this.isMounted ? 580 : this.bankaiActive ? 540 : 480;
       this.grounded = false;
       this.isGliding = false;
       this.squash = 0.28;
-      this.spawnBurst(this.px, this.py, 4, '#e2e8f0', 8, 95);
-      bleachAudio.play('jump');
-    } else if (!this.isGliding && this.pvz < 80) {
+      this.spawnBurst(this.px, this.py, 4, this.isMounted ? '#fde047' : '#e2e8f0', this.isMounted ? 12 : 8, 110);
+      bleachAudio.play(this.isMounted ? 'hoofbeat' : 'jump');
+    } else if (!this.isMounted && !this.isGliding && this.pvz < 80) {
       this.isGliding = true;
       this.spawnRing(this.px, this.py, 68, this.theme.accent, 0.28);
     } else {
@@ -1400,7 +3008,190 @@ export class Bleach25DEngine {
     }
   }
 
+  private buildDialogueState(inf: Informant25D, lineIndex: number, extraReply: string | null = null): B25DialogueState {
+    const idx = Math.max(0, Math.min(inf.lines.length - 1, lineIndex));
+    const hasMore = idx < inf.lines.length - 1;
+    const comp = formatCompass25D(this.px, this.py, inf.targetX, inf.targetY);
+    return {
+      informantId: inf.id,
+      speakerName: inf.name,
+      speakerTitle: inf.title,
+      chapterNumber: inf.chapterIndex + 1,
+      coatColor: inf.coatColor,
+      accentColor: inf.accentColor,
+      lines: inf.lines,
+      lineIndex: idx,
+      directionHint: comp.label,
+      targetName: inf.nextStopName,
+      targetX: inf.targetX,
+      targetY: inf.targetY,
+      extraReply,
+      choices: hasMore
+        ? [
+            { id: 'next', label: 'Continue Reading (Enter)', primary: true },
+            { id: 'mark_route', label: 'Mark Map Route & Ride' },
+            { id: 'close', label: 'Close' },
+          ]
+        : [
+            { id: 'mark_route', label: 'Mark Route on Map & Ride', primary: true },
+            { id: 'ask_lake', label: 'Ask About Lakes & Secrets' },
+            { id: 'ask_villain', label: 'Ask About Villain Leader' },
+            { id: 'close', label: 'Close' },
+          ],
+    };
+  }
+
+  private openInformantDialogue(inf: Informant25D) {
+    this.activeDialogue = this.buildDialogueState(inf, 0, null);
+    this.input.up = false;
+    this.input.down = false;
+    this.input.left = false;
+    this.input.right = false;
+    bleachAudio.play('comboChime');
+    this.emitHud();
+  }
+
+  public selectDialogueAction(action: 'next' | 'ask_lake' | 'ask_villain' | 'mark_route' | 'close') {
+    if (!this.activeDialogue) return;
+    const inf = this.informants.find((item) => item.id === this.activeDialogue?.informantId);
+    if (!inf || action === 'close') {
+      this.activeDialogue = null;
+      this.emitHud();
+      return;
+    }
+    if (action === 'next') {
+      const nextIdx = Math.min(inf.lines.length - 1, this.activeDialogue.lineIndex + 1);
+      this.activeDialogue = this.buildDialogueState(inf, nextIdx, null);
+      bleachAudio.play('comboChime');
+      this.emitHud();
+      return;
+    }
+    if (action === 'ask_lake') {
+      if (inf.chapterIndex >= 1) this.treasuresRevealed = true;
+      this.activeDialogue = this.buildDialogueState(inf, this.activeDialogue.lineIndex, inf.lakeIntel);
+      bleachAudio.play('orbPickup');
+      this.emitHud();
+      return;
+    }
+    if (action === 'ask_villain') {
+      this.activeDialogue = this.buildDialogueState(inf, this.activeDialogue.lineIndex, inf.villainIntel);
+      bleachAudio.play('ceroCharge');
+      this.emitHud();
+      return;
+    }
+    if (action === 'mark_route') {
+      const firstTalk = !inf.talked;
+      inf.talked = true;
+      this.storyStep = Math.max(this.storyStep, inf.chapterIndex + 1);
+      if (firstTalk) {
+        this.score += 250;
+        this.sp = Math.min(this.maxSp, this.sp + 24);
+      }
+      this.activeDialogue = null;
+      const comp = formatCompass25D(this.px, this.py, inf.targetX, inf.targetY);
+      this.spawnRing(inf.x, inf.y, 175, '#facc15', 0.55);
+      bleachAudio.play('bellGong');
+      this.toast(`Map Updated · ${inf.nextStopName}`, `Follow the golden route ${comp.label} (Press G for Tactical Map)`);
+      this.emitHud();
+    }
+  }
+
+  private getCurrentStoryStatus(): {
+    chapterNumber: number;
+    chapterTitle: string;
+    storyObjective: string;
+    targetX: number;
+    targetY: number;
+    routePoints: B25RoutePoint[];
+  } {
+    const inf0 = this.informants[0];
+    const inf1 = this.informants[1];
+    const inf2 = this.informants[2];
+    const inf3 = this.informants[3];
+    const allFreed = this.friends.length > 0 && this.friends.every((f) => f.rescued);
+    const nextFriend = this.friends.find((f) => !f.rescued);
+
+    const routePoints: B25RoutePoint[] = [];
+    if (inf0) routePoints.push({ x: inf0.x, y: inf0.y, label: 'Ch.1 Outpost' });
+    if (inf1) routePoints.push({ x: inf1.x, y: inf1.y, label: 'Ch.2 Lake Pier' });
+    if (inf2) routePoints.push({ x: inf2.x, y: inf2.y, label: 'Ch.3 Frontier' });
+    if (inf3) routePoints.push({ x: inf3.x, y: inf3.y, label: 'Ch.4 Citadel' });
+    if (nextFriend) routePoints.push({ x: nextFriend.spec.x, y: nextFriend.spec.y, label: 'Shrine Siege' });
+    routePoints.push({ x: this.portalX, y: this.portalY, label: 'Senkaimon' });
+
+    if (this.storyStep === 0 && inf0 && !inf0.talked) {
+      return {
+        chapterNumber: 1,
+        chapterTitle: 'Echoes at the Crossroads',
+        storyObjective: `Speak with ${inf0.name} (Press F) to learn the first lead`,
+        targetX: inf0.x,
+        targetY: inf0.y,
+        routePoints,
+      };
+    }
+    if (this.storyStep <= 1 && inf1 && !inf1.talked) {
+      return {
+        chapterNumber: 2,
+        chapterTitle: 'Waters of the Ferryman',
+        storyObjective: `Cross to ${inf1.title} & talk to ${inf1.name} (F)`,
+        targetX: inf1.x,
+        targetY: inf1.y,
+        routePoints,
+      };
+    }
+    if (this.storyStep <= 2 && inf2 && !inf2.talked) {
+      return {
+        chapterNumber: 3,
+        chapterTitle: 'Frontier Cartography',
+        storyObjective: `Follow the frontier map to ${inf2.name} (F)`,
+        targetX: inf2.x,
+        targetY: inf2.y,
+        routePoints,
+      };
+    }
+    if (this.storyStep <= 3 && inf3 && !inf3.talked) {
+      return {
+        chapterNumber: 4,
+        chapterTitle: 'Shadows Before the Gate',
+        storyObjective: `Meet ${inf3.name} near the Citadel vanguard (F)`,
+        targetX: inf3.x,
+        targetY: inf3.y,
+        routePoints,
+      };
+    }
+    if (!allFreed && nextFriend) {
+      return {
+        chapterNumber: 4,
+        chapterTitle: 'Reclaim the Sanctuaries',
+        storyObjective: `Free ${nextFriend.spec.name} (${this.friends.filter((f) => f.rescued).length}/${this.friends.length}) & defeat ${this.theme.bossName}`,
+        targetX: nextFriend.spec.x,
+        targetY: nextFriend.spec.y,
+        routePoints,
+      };
+    }
+    return {
+      chapterNumber: 4,
+      chapterTitle: 'Dawn Beyond the Gate',
+      storyObjective: 'All allies saved! Return to the Senkaimon Portal (F)',
+      targetX: this.portalX,
+      targetY: this.portalY,
+      routePoints,
+    };
+  }
+
   private doInteract() {
+    if (this.activeDialogue) {
+      const hasMore = this.activeDialogue.lineIndex < this.activeDialogue.lines.length - 1;
+      this.selectDialogueAction(hasMore ? 'next' : 'mark_route');
+      return;
+    }
+    for (const inf of this.informants) {
+      if (Math.hypot(inf.x - this.px, inf.y - this.py) < 150) {
+        this.openInformantDialogue(inf);
+        return;
+      }
+    }
+
     // Enter Senkaimon Portal if all friends rescued!
     const allFreed = this.friends.every((f) => f.rescued);
     if (allFreed && Math.hypot(this.px - this.portalX, this.py - this.portalY) < 170) {
@@ -1468,6 +3259,14 @@ export class Bleach25DEngine {
             this.toast('Realm Cleared!', 'Enter the Senkaimon Portal at Crossroads or pick any of the 20 Worlds (M)!');
           }
         }
+        return;
+      }
+    }
+
+    // Open nearby Treasures & Shrines
+    for (const t of this.treasures) {
+      if (!t.opened && Math.hypot(t.x - this.px, t.y - this.py) < 120) {
+        this.openTreasure(t);
         return;
       }
     }
@@ -1610,6 +3409,19 @@ export class Bleach25DEngine {
       this.prev[k] = d;
       return d && !w;
     };
+    if (this.activeDialogue) {
+      if (keyEdge('interact')) this.doInteract();
+      keyEdge('attack');
+      keyEdge('getsuga');
+      keyEdge('bankai');
+      keyEdge('dash');
+      keyEdge('jump');
+      keyEdge('warp');
+      this.pvx *= Math.exp(-14 * dt);
+      this.pvy *= Math.exp(-14 * dt);
+      return;
+    }
+
     if (keyEdge('attack')) this.doSlash();
     if (keyEdge('getsuga')) this.doGetsuga();
     if (keyEdge('bankai')) this.doBankai();
@@ -1638,8 +3450,10 @@ export class Bleach25DEngine {
       }
     }
 
-    // Movement (faster in the vast 60x world!)
-    if (this.dashTimer > 0) {
+    if (this.horseWhistleCd > 0) this.horseWhistleCd -= dt;
+    if (this.horseTrampleToastCd > 0) this.horseTrampleToastCd -= dt;
+    // Movement (faster in the vast 60x world — Warhorse rockets across realms!)
+    if (this.dashTimer > 0 && !this.isMounted) {
       this.dashTimer -= dt;
       this.trailTimer -= dt;
       if (this.trailTimer <= 0) {
@@ -1657,40 +3471,252 @@ export class Bleach25DEngine {
       if (len > 0.12 || this.attackTimer > 0) this.idleSec = 0;
       else this.idleSec += dt;
 
+      const wantGallop = this.isMounted && this.input.dash && len > 0.12 && this.horseStamina > 4;
+      this.isGalloping = wantGallop;
+      if (this.isGalloping) {
+        this.horseStamina = Math.max(0, this.horseStamina - dt * 13);
+        this.speedFlash = Math.max(this.speedFlash, 0.22);
+      } else {
+        this.horseStamina = Math.min(100, this.horseStamina + dt * 24);
+      }
+
       const feverBoost = this.comboCount >= 10 ? 1.16 : 1.0;
-      const moveSpd = (this.bankaiActive ? 485 : 365) * feverBoost * (this.isInWater(this.px, this.py) ? 0.72 : 1);
-      const lerp = 1 - Math.exp(-14 * dt);
+      const inWaterGround = this.isInWater(this.px, this.py) && this.pz < 14;
+      this.isInWaterNow = inWaterGround;
+      this.isSwimming = inWaterGround && !this.isMounted;
+      if (this.wetToastCd > 0) this.wetToastCd -= dt;
+      if (this.riverToastCd > 0) this.riverToastCd -= dt;
+
+      if (inWaterGround && !this.wasInWater) {
+        this.isGliding = false;
+        this.spawnRing(this.px, this.py, 96, '#bae6fd', 0.52);
+        this.spawnBurst(this.px, this.py, 8, '#e0f2fe', 18, 200, true);
+        bleachAudio.play('waterSplash', 0.94 + Math.random() * 0.14);
+        if (this.isInGrandRiver(this.px, this.py, 20) && this.riverToastCd <= 0) {
+          this.riverToastCd = 14.0;
+          this.toast(
+            this.isMounted
+              ? `Warhorse Crossing ${this.grandRiver?.name ?? 'Grand River'}!`
+              : `Swimming ${this.grandRiver?.name ?? 'Grand River'}!`,
+            this.isMounted
+              ? 'Your horse swims across — Space to leap onto the riverbank'
+              : 'Hold Shift to swim faster or press Space to leap onto the bank',
+          );
+        }
+      }
+
+      if (inWaterGround) {
+        this.wetness = 1.0;
+      } else {
+        if (this.wasInWater && this.wetness > 0.5) {
+          bleachAudio.play('waterSplash', 1.24);
+          this.spawnBurst(this.px, this.py, 16, '#bae6fd', 10, 110, true);
+          if (this.wetToastCd <= 0) {
+            this.wetToastCd = 10.5;
+            this.toast('Soaked!', 'Emerging wet from the water — water drips as you dry');
+          }
+        }
+        const dryRate = this.bankaiActive ? 1 / 5.5 : 1 / 14.0;
+        this.wetness = Math.max(0, this.wetness - dt * dryRate);
+      }
+      this.wasInWater = inWaterGround;
+
+      const waterSlow = inWaterGround ? (this.isMounted ? 0.78 : this.input.dash ? 0.96 : 0.74) : 1;
+      const moveSpd =
+        (this.isMounted
+          ? this.isGalloping
+            ? this.bankaiActive
+              ? 960
+              : 860
+            : this.bankaiActive
+              ? 640
+              : 560
+          : this.bankaiActive
+            ? 485
+            : 365) *
+        feverBoost *
+        waterSlow;
+      const lerp = 1 - Math.exp(-(this.isMounted ? 10 : this.isSwimming ? 11 : 14) * dt);
       this.pvx += (mx * moveSpd - this.pvx) * lerp;
       this.pvy += (my * moveSpd - this.pvy) * lerp;
 
-      if (len > 0.15 && this.grounded) {
-        this.walkPhase += dt * (this.bankaiActive ? 16 : 12.5);
-        this.dustTimer -= dt;
-        if (this.dustTimer <= 0) {
-          this.dustTimer = this.bankaiActive ? 0.08 : 0.15;
+      if (this.isMounted) {
+        if (Math.abs(mx) > 0.06) {
+          const desiredDir = mx >= 0 ? 1 : -1;
+          this.horseFacing = desiredDir;
+          // Crisp turn-around braking so the horse pivots immediately instead of sliding backwards
+          if (this.pvx * desiredDir < 0) {
+            this.pvx *= Math.exp(-28 * dt);
+          }
+        } else if (len > 0.12 && Math.abs(this.pvx) > 22) {
+          this.horseFacing = this.pvx >= 0 ? 1 : -1;
+        }
+      } else if (this.attackTimer <= 0) {
+        if (Math.abs(mx) > 0.06) {
+          const desiredDir = mx >= 0 ? 1 : -1;
+          this.facing = desiredDir;
+          if (this.pvx * desiredDir < 0) {
+            this.pvx *= Math.exp(-28 * dt);
+          }
+        } else if (len > 0.12 && Math.abs(this.pvx) > 22) {
+          this.facing = this.pvx >= 0 ? 1 : -1;
+        }
+      }
+
+      if (this.isSwimming) {
+        this.swimPhase += dt * (len > 0.15 ? (this.input.dash ? 12.2 : 8.4) : 3.1);
+        this.waterRippleTimer -= dt;
+        if (this.waterRippleTimer <= 0) {
+          this.waterRippleTimer = len > 0.15 ? 0.24 : 0.52;
+          this.spawnRing(this.px, this.py, len > 0.15 ? 62 : 44, '#bae6fd', 0.55);
+          if (len > 0.15) {
+            this.spawnBurst(this.px, this.py, 4, '#e0f2fe', 5, 115, true);
+            bleachAudio.play('swimStroke', 0.94 + Math.random() * 0.14);
+          }
+        }
+      } else if (inWaterGround && this.isMounted) {
+        this.swimPhase += dt * (len > 0.15 ? 9.6 : 3.2);
+        this.waterRippleTimer -= dt;
+        if (this.waterRippleTimer <= 0) {
+          this.waterRippleTimer = len > 0.15 ? 0.2 : 0.5;
+          this.spawnRing(this.px, this.py, len > 0.15 ? 72 : 52, '#bae6fd', 0.46);
+          if (len > 0.15) {
+            this.spawnBurst(this.px, this.py, 4, '#e0f2fe', 6, 125, true);
+            bleachAudio.play('swimStroke', 0.86 + Math.random() * 0.14);
+          }
+        }
+      } else if (!inWaterGround && this.wetness > 0.08) {
+        this.waterDripTimer -= dt;
+        if (this.waterDripTimer <= 0) {
+          this.waterDripTimer = 0.09 + (1 - this.wetness) * 0.22;
           this.particles.push({
-            x: this.px + (Math.random() - 0.5) * 14,
-            y: this.py + 4,
-            z: 2,
-            vx: -this.pvx * 0.14 + (Math.random() - 0.5) * 28,
-            vy: -this.pvy * 0.14 + (Math.random() - 0.5) * 18,
-            vz: 24 + Math.random() * 24,
-            size: this.bankaiActive ? 5.5 : 4.2,
-            color: this.bankaiActive ? '#f87171' : this.comboCount >= 10 ? '#fde047' : 'rgba(226,232,240,0.75)',
-            life: 0.3,
-            maxLife: 0.3,
+            x: this.px + (Math.random() - 0.5) * 24,
+            y: this.py + (Math.random() - 0.5) * 8,
+            z: 22 + Math.random() * 34,
+            vx: (Math.random() - 0.5) * 18,
+            vy: (Math.random() - 0.5) * 10,
+            vz: -40 - Math.random() * 45,
+            size: 3.1,
+            color: '#bae6fd',
+            life: 0.34,
+            maxLife: 0.34,
+            glow: true,
           });
+        }
+        if (this.wetness > 0.28 && len > 0.15 && this.grounded) {
+          this.wetStepTimer -= dt;
+          if (this.wetStepTimer <= 0) {
+            this.wetStepTimer = 0.26;
+            this.spawnRing(this.px, this.py, 26, '#7dd3fc', 0.36);
+          }
+        }
+      }
+
+      if (len > 0.15 && this.grounded) {
+        if (this.isMounted) {
+          this.horseGait += dt * (this.isGalloping ? 19.5 : 12.2);
+          this.hoofTimer -= dt;
+          if (this.hoofTimer <= 0) {
+            this.hoofTimer = this.isGalloping ? 0.19 : 0.31;
+            bleachAudio.play(inWaterGround ? 'waterSplash' : 'hoofbeat', inWaterGround ? 1.25 : 1);
+            this.particles.push({
+              x: this.px - this.horseFacing * 20 + (Math.random() - 0.5) * 14,
+              y: this.py + 5,
+              z: 2,
+              vx: -this.pvx * 0.18 + (Math.random() - 0.5) * 32,
+              vy: -this.pvy * 0.14 + (Math.random() - 0.5) * 18,
+              vz: 30 + Math.random() * 28,
+              size: this.isGalloping ? 6.8 : 4.8,
+              color: inWaterGround ? '#e0f2fe' : this.isGalloping ? '#fde68a' : 'rgba(226,232,240,0.8)',
+              life: 0.36,
+              maxLife: 0.36,
+            });
+          }
+        } else if (!this.isSwimming) {
+          this.walkPhase += dt * (this.bankaiActive ? 16 : 12.5);
+          this.dustTimer -= dt;
+          if (this.dustTimer <= 0) {
+            this.dustTimer = this.bankaiActive ? 0.08 : 0.15;
+            this.particles.push({
+              x: this.px + (Math.random() - 0.5) * 14,
+              y: this.py + 4,
+              z: 2,
+              vx: -this.pvx * 0.14 + (Math.random() - 0.5) * 28,
+              vy: -this.pvy * 0.14 + (Math.random() - 0.5) * 18,
+              vz: 24 + Math.random() * 24,
+              size: this.bankaiActive ? 5.5 : 4.2,
+              color: this.bankaiActive ? '#f87171' : this.comboCount >= 10 ? '#fde047' : 'rgba(226,232,240,0.75)',
+              life: 0.3,
+              maxLife: 0.3,
+            });
+          }
+        }
+      }
+    }
+    if (this.isMounted) {
+      this.facing = this.horseFacing;
+      this.horseX = this.px;
+      this.horseY = this.py;
+    }
+
+    const stepX = this.pvx * dt;
+    const stepY = this.pvy * dt;
+    const subSteps = Math.max(1, Math.ceil(Math.hypot(stepX, stepY) / 18));
+    for (let s = 0; s < subSteps; s++) {
+      this.px = Math.max(-HALF_W + 180, Math.min(HALF_W - 180, this.px + stepX / subSteps));
+      this.py = Math.max(-HALF_H + 180, Math.min(HALF_H - 180, this.py + stepY / subSteps));
+      const res = this.resolveObstacles25D(this.px, this.py, this.pz, this.isMounted ? 26 : 18, this.pvx, this.pvy);
+      this.px = res.x;
+      this.py = res.y;
+      this.pvx = res.vx;
+      this.pvy = res.vy;
+    }
+
+    const radarMoveSpd = Math.hypot(this.pvx, this.pvy);
+    const targetHeading = radarMoveSpd > 16 ? Math.atan2(this.pvy, this.pvx) : this.facing >= 0 ? 0 : Math.PI;
+    let hDiff = targetHeading - this.radarHeading;
+    while (hDiff > Math.PI) hDiff -= Math.PI * 2;
+    while (hDiff < -Math.PI) hDiff += Math.PI * 2;
+    this.radarHeading += hDiff * Math.min(1, dt * 14);
+
+    const lastTrailPt = this.playerTrail[this.playerTrail.length - 1];
+    if (!lastTrailPt || Math.hypot(this.px - lastTrailPt.x, this.py - lastTrailPt.y) >= 140) {
+      this.playerTrail.push({ x: this.px, y: this.py });
+      if (this.playerTrail.length > 26) this.playerTrail.shift();
+    }
+
+    // Mounted Warhorse acts as a lethal charging weapon — colliding with any enemy instantly kills it!
+    if (this.isMounted && (Math.hypot(this.pvx, this.pvy) > 25 || this.isGalloping)) {
+      const hitPad = this.isGalloping ? 22 : 10;
+      const chestX = this.px + this.facing * 26;
+      for (const h of this.hollows) {
+        if (!h.alive) continue;
+        if (this.pz > 78) continue;
+        const rad = (h.kind === 'boss' ? 96 : h.kind === 'brute' ? 76 : 64) + hitPad;
+        const dBody = Math.hypot(h.x - this.px, h.y - this.py);
+        const dChest = Math.hypot(h.x - chestX, h.y - this.py);
+        if (dBody < rad || dChest < rad) {
+          const dx = h.x - this.px || this.facing;
+          const dy = h.y - this.py;
+          this.hitHollow(h, Math.max(h.maxHp * 4, 9999), dx, dy, true);
+          this.spawnRing(h.x, h.y, h.kind === 'boss' ? 240 : 120, '#facc15', 0.45);
+          this.spawnBurst(h.x, h.y, 24, '#fde047', 22, 300, true);
+          this.camShake = Math.max(this.camShake, h.kind === 'boss' ? 14 : 9);
+          if (this.horseTrampleToastCd <= 0) {
+            this.horseTrampleToastCd = 1.1;
+            this.toast(
+              h.kind === 'boss' ? 'BOSS TRAMPLED!' : 'WARHORSE TRAMPLE!',
+              'Enemy crushed instantly by your Warhorse!',
+            );
+          }
         }
       }
     }
 
-    this.px = Math.max(-HALF_W + 180, Math.min(HALF_W - 180, this.px + this.pvx * dt));
-    this.py = Math.max(-HALF_H + 180, Math.min(HALF_H - 180, this.py + this.pvy * dt));
-
     // Update trailing dynamic scarf ribbon physics
     if (this.scarfNodes.length > 0) {
       this.scarfNodes[0].x = this.px - this.facing * 8;
-      this.scarfNodes[0].y = this.py - this.pz - 52;
+      this.scarfNodes[0].y = this.py - this.pz - 52 - (this.isMounted ? 28 : 0);
       for (let i = 1; i < this.scarfNodes.length; i++) {
         const prev = this.scarfNodes[i - 1];
         const curr = this.scarfNodes[i];
@@ -1767,18 +3793,29 @@ export class Bleach25DEngine {
         this.grounded = true;
         this.isGliding = false;
         this.squash = 0.28;
-        this.spawnBurst(this.px, this.py, 2, '#e2e8f0', 9, 105);
-        bleachAudio.play('land');
+        if (!this.isInWater(this.px, this.py)) {
+          this.spawnBurst(this.px, this.py, 2, '#e2e8f0', 9, 105);
+          bleachAudio.play('land');
+        }
       }
     }
 
     // ALWAYS look at enemies, danger, and objectives!
     this.updateAutoTarget();
 
+    // Proximity collection for Treasure Chests / Ancient Shrines
+    for (const t of this.treasures) {
+      if (!t.opened && Math.hypot(t.x - this.px, t.y - this.py) < 72) {
+        this.openTreasure(t);
+      }
+    }
+
     // Melee slash hit check
+    const wep = WEAPONS_25D[this.weaponIndex];
+    const wepMult = wep.dmgMult * (1 + (this.weaponLevel - 1) * 0.14);
     if (this.attackTimer > 0) {
       this.attackTimer -= dt;
-      const reach = this.bankaiActive ? 175 : 142;
+      const reach = (this.bankaiActive ? 175 : 142) + wep.rangeBonus;
       for (const h of this.hollows) {
         if (!h.alive || this.attackHitIds.has(h.id)) continue;
         const dx = h.x - this.px;
@@ -1789,19 +3826,25 @@ export class Bleach25DEngine {
           const isCrit = this.counterBuff || this.attackCombo === 2 || this.bankaiActive || Math.random() < 0.24;
           const mult = this.counterBuff ? 1.85 : 1.0;
           if (this.counterBuff) this.counterBuff = false;
-          const base = Math.round(((this.attackCombo === 2 ? 42 : 24) + (this.bankaiActive ? 20 : 0)) * mult);
+          const base = Math.round(((this.attackCombo === 2 ? 42 : 24) + (this.bankaiActive ? 20 : 0)) * mult * wepMult);
           const dmg = this.registerComboHit(base, isCrit);
+          if (this.weaponIndex === 3) h.stunTimer = Math.max(h.stunTimer, 1.4);
           this.hitHollow(h, dmg, dx, dy, isCrit);
         }
       }
     }
 
-    // Update Getsuga waves (also triggers Reiatsu Crystals!)
+    // Update Getsuga waves (also triggers Reiatsu Crystals & Treasures!)
     for (let i = this.waves.length - 1; i >= 0; i--) {
       const w = this.waves[i];
       w.x += w.vx * dt;
       w.y += w.vy * dt;
       w.life -= dt;
+      for (const t of this.treasures) {
+        if (!t.opened && Math.hypot(t.x - w.x, t.y - w.y) < 76) {
+          this.openTreasure(t);
+        }
+      }
       for (const c of this.crystals) {
         if (!c.active && Math.hypot(c.x - w.x, c.y - w.y) < 78) {
           c.active = true;
@@ -1822,19 +3865,26 @@ export class Bleach25DEngine {
         if (!h.alive || w.hitIds.has(h.id)) continue;
         if (Math.hypot(h.x - w.x, h.y - w.y) < (w.bankai ? 98 : 78)) {
           w.hitIds.add(h.id);
-          const dmg = this.registerComboHit(w.bankai ? 95 : 64, w.bankai);
+          const waveDmgBase = Math.round((w.bankai ? 95 : 64) * wepMult * (this.weaponIndex === 2 ? 0.85 : 1));
+          const dmg = this.registerComboHit(waveDmgBase, w.bankai);
+          if (w.chill) h.stunTimer = Math.max(h.stunTimer, 1.8);
           this.hitHollow(h, dmg, w.vx, w.vy, w.bankai);
         }
       }
       if (w.life <= 0) this.waves.splice(i, 1);
     }
 
-    // Update Cero enemy orbs
+    // Update Cero enemy orbs (blocked by solid houses, rocks, trees & pillars!)
     for (let i = this.ceroOrbs.length - 1; i >= 0; i--) {
       const c = this.ceroOrbs[i];
       c.x += c.vx * dt;
       c.y += c.vy * dt;
       c.life -= dt;
+      if (this.hitsObstacle25D(c.x, c.y, c.radius)) {
+        this.spawnBurst(c.x, c.y, 24, '#fb7185', 10, 150, true);
+        this.ceroOrbs.splice(i, 1);
+        continue;
+      }
       if (Math.hypot(c.x - this.px, c.y - this.py) < 28 + c.radius && this.pz < 46) {
         this.damagePlayer(18, c.x, c.y);
         this.spawnBurst(c.x, c.y, 26, '#fb7185', 16, 200, true);
@@ -1939,8 +3989,12 @@ export class Bleach25DEngine {
         h.vx *= 0.9;
         h.vy *= 0.9;
       }
-      h.x += h.vx * dt;
-      h.y += h.vy * dt;
+      const hRad = h.kind === 'boss' ? 34 : h.kind === 'brute' ? 22 : 16;
+      const hRes = this.resolveObstacles25D(h.x + h.vx * dt, h.y + h.vy * dt, 0, hRad, h.vx, h.vy);
+      h.x = hRes.x;
+      h.y = hRes.y;
+      h.vx = hRes.vx;
+      h.vy = hRes.vy;
     }
 
     if (combatNow !== this.inCombat) {
@@ -2010,9 +4064,9 @@ export class Bleach25DEngine {
     }
     this.impactFlash = Math.max(0, this.impactFlash - dt * 2.2);
 
-    // Subtle footstep dust / Reiatsu sparks while sprinting!
+    // Subtle footstep dust / Reiatsu sparks while sprinting on dry land!
     const moveSpd = Math.hypot(this.pvx, this.pvy);
-    if (this.grounded && moveSpd > 140) {
+    if (this.grounded && !this.isSwimming && !this.isInWaterNow && moveSpd > 140) {
       this.footDustTimer -= dt;
       if (this.footDustTimer <= 0) {
         this.footDustTimer = this.bankaiActive ? 0.05 : 0.1;
@@ -2039,16 +4093,21 @@ export class Bleach25DEngine {
       if (m.y < -12) m.y = this.viewH + 12;
     }
 
-    // Smooth Zelda-style camera with subtle look-ahead toward locked threat/objective!
+    // Smooth Zelda-style camera with threat look-ahead + interactive mouse pan/peek/zoom!
+    if (!this.camDragging && moveSpd > 90) {
+      const relax = Math.exp(-0.55 * dt);
+      this.camDragX *= relax;
+      this.camDragY *= relax;
+    }
     const lookBiasX = Math.cos(this.lookAngle) * (this.lockKind === 'danger' || this.lockKind === 'enemy' ? 68 : 28);
     const lookBiasY = Math.sin(this.lookAngle) * (this.lockKind === 'danger' || this.lockKind === 'enemy' ? 50 : 20);
-    const targetCamX = this.px + this.pvx * 0.12 + lookBiasX;
-    const targetCamY = this.py + this.pvy * 0.12 + lookBiasY;
-    const camLerp = 1 - Math.exp(-8 * dt);
+    const targetCamX = this.px + this.pvx * 0.12 + lookBiasX + this.camDragX + this.camCursorX;
+    const targetCamY = this.py + this.pvy * 0.12 + lookBiasY + this.camDragY + this.camCursorY;
+    const camLerp = 1 - Math.exp(-(this.camDragging ? 18 : 8) * dt);
     this.camX += (targetCamX - this.camX) * camLerp;
     this.camY += (targetCamY - this.camY) * camLerp;
-    const targetZoom = this.bankaiActive ? 1.07 : this.dangerAlert ? 0.96 : 1.0;
-    this.camZoom += (targetZoom - this.camZoom) * 0.08;
+    const targetZoom = (this.bankaiActive ? 1.07 : this.dangerAlert ? 0.96 : 1.0) * this.camUserZoom;
+    this.camZoom += (targetZoom - this.camZoom) * 0.12;
   }
 
   private hitHollow(h: HollowEntity, dmg: number, dx: number, dy: number, isCrit: boolean) {
@@ -2113,7 +4172,7 @@ export class Bleach25DEngine {
     const minY = this.camY - halfViewH;
     const maxY = this.camY + halfViewH;
 
-    // 1. Layered painted terrain tiles with meadow texture variation
+    // 1. Distinct biome ground textures (dunes, flagstones, cracks, meadows!)
     const tileStep = 440;
     const tx0 = Math.floor(minX / tileStep) * tileStep;
     const ty0 = Math.floor(minY / tileStep) * tileStep;
@@ -2122,7 +4181,35 @@ export class Bleach25DEngine {
         const hv = b25Hash(Math.round(x / tileStep), Math.round(y / tileStep), this.worldId + 3);
         ctx.fillStyle = hv > 0.5 ? T.groundA : T.groundB;
         ctx.fillRect(x, y, tileStep + 1, tileStep + 1);
-        if (hv > 0.72) {
+        if (T.treeStyle === 'palm') {
+          // Wind-sculpted desert dune arcs
+          ctx.strokeStyle = T.meadowHighlight;
+          ctx.globalAlpha = 0.28;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(x + 20, y + tileStep * 0.3);
+          ctx.quadraticCurveTo(x + tileStep * 0.5, y + tileStep * 0.1 + hv * 90, x + tileStep - 20, y + tileStep * 0.45);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        } else if (T.treeStyle === 'crystal' || this.layoutArchetype === 'ring_boulevard') {
+          // Architectural flagstone paving grid
+          ctx.strokeStyle = T.roadEdge;
+          ctx.globalAlpha = 0.16;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 12, y + 12, tileStep - 24, tileStep - 24);
+          ctx.globalAlpha = 1;
+        } else if (T.treeStyle === 'dead') {
+          // Cracked volcanic / obsidian fissures
+          ctx.strokeStyle = T.bossColor;
+          ctx.globalAlpha = hv > 0.65 ? 0.22 : 0.1;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(x + hv * 120, y + 40);
+          ctx.lineTo(x + tileStep * 0.5, y + tileStep * 0.52);
+          ctx.lineTo(x + tileStep * (0.4 + hv * 0.4), y + tileStep - 35);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        } else if (hv > 0.72) {
           ctx.fillStyle = T.meadowHighlight;
           ctx.globalAlpha = 0.25;
           ctx.beginPath();
@@ -2145,77 +4232,448 @@ export class Bleach25DEngine {
       ctx.fill();
     }
 
-    // 2. Winding pilgrimage dirt roads connecting Crossroads to all 5 Friends
+    // 2. Varied Road Topologies (radial, ring boulevard, twin corridor, grand avenue!)
     ctx.lineCap = 'round';
-    ctx.strokeStyle = T.roadEdge;
-    ctx.lineWidth = 148;
-    for (const f of this.friends) {
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(f.spec.x, f.spec.y);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = T.road;
-    ctx.lineWidth = 114;
-    for (const f of this.friends) {
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(f.spec.x, f.spec.y);
-      ctx.stroke();
-    }
-    // Crossroads courtyard plaza
-    ctx.fillStyle = T.roadEdge;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 560, 460, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = T.road;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 515, 420, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const strokeRoads = (color: string, width: number) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      for (const f of this.friends) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        if (this.layoutArchetype === 'grand_avenue' || this.layoutArchetype === 'twin_citadels') {
+          ctx.lineTo(f.spec.x, 0);
+          ctx.lineTo(f.spec.x, f.spec.y);
+        } else if (this.layoutArchetype === 'radial_crossroads' || this.layoutArchetype === 'archipelago') {
+          const midX = f.spec.x * 0.5 + (f.spec.y * 0.08);
+          const midY = f.spec.y * 0.5 - (f.spec.x * 0.08);
+          ctx.quadraticCurveTo(midX, midY, f.spec.x, f.spec.y);
+        } else {
+          ctx.lineTo(f.spec.x, f.spec.y);
+        }
+        ctx.stroke();
+      }
+      if (this.layoutArchetype === 'ring_boulevard') {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, HALF_W * 0.62, HALF_H * 0.62, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    };
+    strokeRoads(T.roadEdge, this.layoutArchetype === 'grand_avenue' ? 186 : 148);
+    strokeRoads(T.road, this.layoutArchetype === 'grand_avenue' ? 146 : 114);
 
-    // 3. Scenic ponds / lava / astral lakes with animated ripples & bridges
+    // Distinct Crossroads Plaza geometry per topology!
+    const drawPlaza = (color: string, sx: number, sy: number) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      if (this.layoutArchetype === 'grand_avenue' || this.layoutArchetype === 'twin_citadels') {
+        // Stepped rectangular fortress courtyard
+        ctx.roundRect(-sx, -sy, sx * 2, sy * 2, 42);
+      } else if (this.layoutArchetype === 'ring_boulevard' || this.layoutArchetype === 'oasis_basin') {
+        // Grand octagonal shrine plaza
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+          const px = Math.cos(a) * sx;
+          const py = Math.sin(a) * sy;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      } else {
+        ctx.ellipse(0, 0, sx, sy, 0, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    };
+    drawPlaza(T.roadEdge, 580, 480);
+    drawPlaza(T.road, 530, 435);
+    // Decorative inner ring mosaic
+    ctx.strokeStyle = `${T.accent}66`;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 320, 260, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 3a. Grand Winding River (Tomb Raider–style layered gorge waterway: swim or ride Warhorse across!)
+    if (this.grandRiver) {
+      const gr = this.grandRiver;
+      const rSpanMargin = gr.amp1 + gr.amp2 + gr.halfWidth + 160;
+      if (maxY >= gr.yBase - rSpanMargin && minY <= gr.yBase + rSpanMargin) {
+        const xStart = Math.floor((minX - 280) / 140) * 140;
+        const xEnd = Math.ceil((maxX + 280) / 140) * 140;
+        const samples: { x: number; y: number }[] = [];
+        for (let rx = xStart; rx <= xEnd; rx += 140) {
+          samples.push({ x: rx, y: this.grandRiverYAt(rx) });
+        }
+        const traceRiverBand = (expand: number) => {
+          ctx.beginPath();
+          for (let i = 0; i < samples.length; i++) {
+            const p = samples[i];
+            if (i === 0) ctx.moveTo(p.x, p.y - (gr.halfWidth + expand));
+            else ctx.lineTo(p.x, p.y - (gr.halfWidth + expand));
+          }
+          for (let i = samples.length - 1; i >= 0; i--) {
+            const p = samples[i];
+            ctx.lineTo(p.x, p.y + (gr.halfWidth + expand));
+          }
+          ctx.closePath();
+        };
+
+        // Layered gorge riverbanks: mossy earth lip -> wet slate shingle -> dark glossy waterline
+        ctx.fillStyle = 'rgba(42, 60, 40, 0.56)';
+        traceRiverBand(48);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(84, 72, 58, 0.72)';
+        traceRiverBand(24);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(14, 24, 30, 0.58)';
+        traceRiverBand(8);
+        ctx.fill();
+
+        // Shallow turquoise water body -> mid emerald-teal -> deep midnight-indigo channel
+        ctx.fillStyle = T.water;
+        traceRiverBand(0);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(14, 165, 233, 0.16)';
+        traceRiverBand(-gr.halfWidth * 0.08);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(12, 74, 110, 0.36)';
+        traceRiverBand(-gr.halfWidth * 0.28);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(4, 22, 42, 0.44)';
+        traceRiverBand(-gr.halfWidth * 0.56);
+        ctx.fill();
+
+        // Submerged riverbed pebbles visible through clear shallow margins
+        const pebStart = Math.floor(xStart / 90) * 90;
+        for (let px = pebStart; px <= xEnd; px += 90) {
+          const h = Math.abs(Math.sin(px * 0.137 + 1.9));
+          const side = Math.sin(px * 0.071) >= 0 ? 1 : -1;
+          const py = this.grandRiverYAt(px) + side * gr.halfWidth * (0.64 + h * 0.28);
+          ctx.fillStyle = h > 0.5 ? 'rgba(52, 78, 86, 0.52)' : 'rgba(78, 92, 84, 0.48)';
+          ctx.beginPath();
+          ctx.ellipse(px + h * 26, py, 10 + h * 11, 6 + h * 6, h * 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Animated Tomb Raider underwater sun caustics lattice shimmering over the riverbed
+        ctx.strokeStyle = 'rgba(165, 243, 252, 0.28)';
+        ctx.lineWidth = 2.2;
+        for (let cLane = -1; cLane <= 1; cLane++) {
+          const laneShift = cLane * gr.halfWidth * 0.48;
+          ctx.beginPath();
+          for (let i = 0; i < samples.length; i++) {
+            const p = samples[i];
+            const wob =
+              Math.sin(p.x * 0.022 + this.elapsed * 2.1 + cLane * 1.9) * 14 +
+              Math.cos(p.x * 0.041 - this.elapsed * 1.6) * 8;
+            if (i === 0) ctx.moveTo(p.x, p.y + laneShift + wob);
+            else ctx.lineTo(p.x, p.y + laneShift + wob);
+          }
+          ctx.stroke();
+        }
+
+        // Lapping whitewater shoreline foam along north & south banks
+        ctx.lineCap = 'round';
+        for (const sign of [-1, 1] as const) {
+          ctx.strokeStyle = T.waterGlow;
+          ctx.lineWidth = 4.2;
+          ctx.globalAlpha = 0.62;
+          ctx.beginPath();
+          for (let x = xStart; x <= xEnd; x += 55) {
+            const surf = Math.sin(x * 0.028 - this.elapsed * 2.5 + sign) * 3.8;
+            const sy = this.grandRiverYAt(x) + sign * (gr.halfWidth - 6 + surf);
+            if (x === xStart) ctx.moveTo(x, sy);
+            else ctx.lineTo(x, sy);
+          }
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(240, 249, 255, 0.55)';
+          ctx.lineWidth = 1.8;
+          ctx.globalAlpha = 0.5;
+          ctx.beginPath();
+          for (let x = xStart; x <= xEnd; x += 55) {
+            const surf2 = Math.cos(x * 0.036 - this.elapsed * 3.1 - sign) * 4.5;
+            const sy2 = this.grandRiverYAt(x) + sign * (gr.halfWidth - 15 + surf2);
+            if (x === xStart) ctx.moveTo(x, sy2);
+            else ctx.lineTo(x, sy2);
+          }
+          ctx.stroke();
+        }
+
+        // Sinuous downstream rapids ribbons & sparkling sun glints
+        const flowOffsetA = (this.elapsed * 210) % 340;
+        const flowOffsetB = (this.elapsed * 285) % 280;
+        ctx.strokeStyle = '#e0f2fe';
+        for (let lane = -2; lane <= 2; lane++) {
+          const laneOff = lane * (gr.halfWidth * 0.32);
+          ctx.lineWidth = lane === 0 ? 3.0 : 2.1;
+          ctx.globalAlpha = 0.22 + (lane === 0 ? 0.16 : 0.04);
+          const stepW = lane % 2 === 0 ? 340 : 280;
+          const offT = lane % 2 === 0 ? flowOffsetA : flowOffsetB;
+          for (let sx = xStart - stepW + offT; sx < xEnd; sx += stepW) {
+            const sy0 = this.grandRiverYAt(sx) + laneOff;
+            const sy1 = this.grandRiverYAt(sx + 125) + laneOff;
+            ctx.beginPath();
+            ctx.moveTo(sx, sy0);
+            ctx.quadraticCurveTo(sx + 62, (sy0 + sy1) * 0.5 + Math.sin(this.elapsed * 3.4 + sx * 0.015) * 6, sx + 125, sy1);
+            ctx.stroke();
+          }
+        }
+        // Crisp sunlit diamond sparkles dancing across wave crests
+        ctx.fillStyle = '#ffffff';
+        for (let spx = pebStart; spx <= xEnd; spx += 130) {
+          const phase = Math.sin(spx * 0.19 + this.elapsed * 4.4);
+          if (phase < 0.25) continue;
+          const spy = this.grandRiverYAt(spx) + Math.sin(spx * 0.07) * gr.halfWidth * 0.6;
+          ctx.globalAlpha = (phase - 0.25) * 0.85;
+          ctx.beginPath();
+          ctx.ellipse(spx + ((this.elapsed * 95) % 130), spy, 7, 2.2, 0.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // Wet mossy riverbank & edge shoal boulders with upstream whitewater foam collars + swaying reeds (keep central ford |x|<260 clear!)
+        const rockStart = Math.floor(xStart / 210) * 210;
+        for (let bx = rockStart; bx <= xEnd; bx += 210) {
+          if (Math.abs(bx) < 260) continue;
+          const seedA = Math.abs(Math.sin(bx * 0.093 + 0.7));
+          const seedB = Math.abs(Math.cos(bx * 0.147));
+          const side = Math.sin(bx * 0.043) >= 0 ? 1 : -1;
+          const inEdgeWater = seedA > 0.58;
+          const distRatio = inEdgeWater ? 0.74 + seedB * 0.16 : 1.03 + seedB * 0.14;
+          const by = this.grandRiverYAt(bx) + side * gr.halfWidth * distRatio;
+          const rx = 20 + seedA * 18;
+          const ry = 13 + seedB * 11;
+
+          // Waterline foam collar & downstream V-wake when sitting in river margin
+          if (inEdgeWater) {
+            ctx.strokeStyle = 'rgba(224, 242, 254, 0.62)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.ellipse(bx + 3, by, rx + 7 + Math.sin(this.elapsed * 4 + bx) * 2, ry + 5, 0, Math.PI * 0.4, Math.PI * 1.6);
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(224, 242, 254, 0.34)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(bx + rx * 0.6, by - ry * 0.65);
+            ctx.lineTo(bx + rx + 44, by - ry * 1.15);
+            ctx.moveTo(bx + rx * 0.6, by + ry * 0.65);
+            ctx.lineTo(bx + rx + 44, by + ry * 1.15);
+            ctx.stroke();
+          }
+
+          // Wet dark slate rock base + mossy upper highlight
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+          ctx.beginPath();
+          ctx.ellipse(bx + 4, by + 5, rx + 3, ry + 2, 0.12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#2b3a3e';
+          ctx.beginPath();
+          ctx.ellipse(bx, by, rx, ry, 0.12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#475e50';
+          ctx.beginPath();
+          ctx.ellipse(bx - rx * 0.12, by - ry * 0.2, rx * 0.66, ry * 0.56, 0.1, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Swaying shoreline reed clump opposite boulder bank
+          const reedSide = -side;
+          const reedY = this.grandRiverYAt(bx + 70) + reedSide * (gr.halfWidth + 14);
+          const sway = Math.sin(this.elapsed * 2.4 + bx * 0.02) * 5;
+          ctx.strokeStyle = '#3f6212';
+          ctx.lineWidth = 2.4;
+          for (let rIdx = -2; rIdx <= 2; rIdx++) {
+            ctx.beginPath();
+            ctx.moveTo(bx + 70 + rIdx * 5, reedY + 4);
+            ctx.quadraticCurveTo(bx + 70 + rIdx * 6 + sway * 0.5, reedY - 12, bx + 70 + rIdx * 8 + sway, reedY - 22 - (rIdx & 1) * 6);
+            ctx.stroke();
+          }
+        }
+
+        // Scenic south-bank wooden crossing dock & warning lantern (no bridge!)
+        const dockX = 0;
+        const dockY = this.grandRiverYAt(dockX) + gr.halfWidth + 24;
+        if (dockX > minX - 240 && dockX < maxX + 240 && dockY > minY - 220 && dockY < maxY + 220) {
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(dockX - 68, dockY - 34, 136, 74);
+          ctx.fillStyle = '#b45309';
+          for (let pk = 0; pk < 5; pk++) {
+            ctx.fillRect(dockX - 60 + pk * 25, dockY - 30, 20, 66);
+          }
+          ctx.fillStyle = '#facc15';
+          ctx.beginPath();
+          ctx.arc(dockX - 58, dockY - 28, 7.5 + Math.sin(this.elapsed * 4) * 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // 3b. Scenic ponds / lava / astral lakes with Tomb Raider depth gradient, caustics, shore rocks & bridges
     for (const p of this.ponds) {
       if (p.x + p.rx < minX - 200 || p.x - p.rx > maxX + 200 || p.y + p.ry < minY - 200 || p.y - p.ry > maxY + 200) continue;
-      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      // Layered mossy/wet stone rim
+      ctx.fillStyle = 'rgba(42, 60, 42, 0.45)';
       ctx.beginPath();
-      ctx.ellipse(p.x, p.y, p.rx + 28, p.ry + 24, 0, 0, Math.PI * 2);
+      ctx.ellipse(p.x, p.y, p.rx + 38, p.ry + 32, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = 'rgba(18, 28, 32, 0.46)';
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, p.rx + 14, p.ry + 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Radial shallow-to-deep water body
       ctx.fillStyle = T.water;
       ctx.beginPath();
       ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = T.waterGlow;
-      ctx.lineWidth = 3;
-      ctx.globalAlpha = 0.45;
-      for (let k = 0; k < 3; k++) {
-        const phase = (this.elapsed * 0.45 + k * 0.33) % 1;
+      ctx.fillStyle = 'rgba(6, 30, 52, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, p.rx * 0.66, p.ry * 0.66, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Submerged shore pebbles & animated concentric ripples
+      for (let st = 0; st < 8; st++) {
+        const ang = st * (Math.PI * 2 / 8) + 0.35;
+        const sx = p.x + Math.cos(ang) * p.rx * 0.88;
+        const sy = p.y + Math.sin(ang) * p.ry * 0.88;
+        ctx.fillStyle = 'rgba(56, 78, 84, 0.56)';
         ctx.beginPath();
-        ctx.ellipse(p.x, p.y, p.rx * (0.28 + phase * 0.58), p.ry * (0.28 + phase * 0.58), 0, 0, Math.PI * 2);
+        ctx.ellipse(sx, sy, 12 + (st % 3) * 4, 8 + (st % 2) * 4, ang, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = T.waterGlow;
+      ctx.lineWidth = 2.6;
+      ctx.globalAlpha = 0.46;
+      for (let k = 0; k < 3; k++) {
+        const phase = (this.elapsed * 0.42 + k * 0.33) % 1;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.rx * (0.26 + phase * 0.64), p.ry * (0.26 + phase * 0.64), 0, 0, Math.PI * 2);
         ctx.stroke();
       }
       // Sparkling sunlit water caustics shimmer
       ctx.fillStyle = '#ffffff';
-      for (let cIdx = 0; cIdx < 6; cIdx++) {
-        const sx = p.x + Math.sin(this.elapsed * 0.8 + cIdx * 1.9) * p.rx * 0.56;
-        const sy = p.y + Math.cos(this.elapsed * 0.65 + cIdx * 2.4) * p.ry * 0.5;
-        ctx.globalAlpha = 0.22 + 0.18 * Math.sin(this.elapsed * 3.4 + cIdx);
+      for (let cIdx = 0; cIdx < 8; cIdx++) {
+        const sx = p.x + Math.sin(this.elapsed * 0.78 + cIdx * 1.9) * p.rx * 0.58;
+        const sy = p.y + Math.cos(this.elapsed * 0.64 + cIdx * 2.4) * p.ry * 0.52;
+        ctx.globalAlpha = 0.24 + 0.2 * Math.sin(this.elapsed * 3.6 + cIdx);
         ctx.beginPath();
-        ctx.ellipse(sx, sy, 22 + (cIdx % 3) * 10, 5.5, 0.18, 0, Math.PI * 2);
+        ctx.ellipse(sx, sy, 20 + (cIdx % 3) * 9, 4.8, 0.18, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
       if (p.bridge) {
-        ctx.fillStyle = '#7c2d12';
-        ctx.fillRect(p.x - 105, p.y - p.ry - 60, 210, p.ry * 2 + 120);
-        ctx.fillStyle = '#b45309';
-        ctx.fillRect(p.x - 92, p.y - p.ry - 50, 184, p.ry * 2 + 100);
-        ctx.fillStyle = '#dc2626';
-        ctx.fillRect(p.x - 112, p.y - p.ry - 60, 14, p.ry * 2 + 120);
-        ctx.fillRect(p.x + 98, p.y - p.ry - 60, 14, p.ry * 2 + 120);
+        if (p.bridgeDir === 'horizontal') {
+          ctx.fillStyle = '#7c2d12';
+          ctx.fillRect(p.x - p.rx - 60, p.y - 105, p.rx * 2 + 120, 210);
+          ctx.fillStyle = '#b45309';
+          ctx.fillRect(p.x - p.rx - 50, p.y - 92, p.rx * 2 + 100, 184);
+          ctx.fillStyle = '#dc2626';
+          ctx.fillRect(p.x - p.rx - 60, p.y - 112, p.rx * 2 + 120, 14);
+          ctx.fillRect(p.x - p.rx - 60, p.y + 98, p.rx * 2 + 120, 14);
+        } else {
+          ctx.fillStyle = '#7c2d12';
+          ctx.fillRect(p.x - 105, p.y - p.ry - 60, 210, p.ry * 2 + 120);
+          ctx.fillStyle = '#b45309';
+          ctx.fillRect(p.x - 92, p.y - p.ry - 50, 184, p.ry * 2 + 100);
+          ctx.fillStyle = '#dc2626';
+          ctx.fillRect(p.x - 112, p.y - p.ry - 60, 14, p.ry * 2 + 120);
+          ctx.fillRect(p.x + 98, p.y - p.ry - 60, 14, p.ry * 2 + 120);
+        }
       }
+      // Lakeside wooden pier, glowing lantern & moored wooden rowboat on shore!
+      const pierX = p.x - p.rx - 22;
+      const pierY = p.y + 82;
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(pierX - 75, pierY - 22, 165, 44);
+      ctx.fillStyle = '#b45309';
+      for (let pk = 0; pk < 6; pk++) {
+        ctx.fillRect(pierX - 70 + pk * 26, pierY - 18, 22, 36);
+      }
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(pierX + 76, pierY - 22, 7 + Math.sin(this.elapsed * 4) * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      const boatBob = Math.sin(this.elapsed * 2.3 + p.x * 0.01) * 4;
+      ctx.save();
+      ctx.translate(pierX + 125, pierY + 26 + boatBob);
+      ctx.fillStyle = '#7c2d12';
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 44, 16, 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(-14, -7, 28, 5);
+      ctx.restore();
     }
 
-    // 4. Chunked grass tufts / pebbles / wildflowers (60x world runs effortlessly!)
+    // 3c. Live Interactive Water Surface Wakes, Bow Waves & Stroke Rings for Swimming Hero & Horse!
+    const drawSurfaceWake = (wx: number, wy: number, vx: number, vy: number, isHorse: boolean, activePhase: number) => {
+      if (wx < minX - 240 || wx > maxX + 240 || wy < minY - 220 || wy > maxY + 220) return;
+      const spd = Math.hypot(vx, vy);
+      const ang = spd > 22 ? Math.atan2(vy, vx) : (isHorse ? (this.horseFacing >= 0 ? 0 : Math.PI) : (this.facing >= 0 ? 0 : Math.PI));
+      const scaleW = isHorse ? 1.48 : 1.0;
+
+      ctx.save();
+      ctx.translate(wx, wy);
+
+      // Concentric expanding surface rings synced to swim strokes
+      for (let r = 0; r < 4; r++) {
+        const rp = (this.elapsed * (spd > 30 ? 1.25 : 0.65) + r * 0.25) % 1;
+        ctx.strokeStyle = r % 2 === 0 ? 'rgba(224, 242, 254, 0.85)' : T.waterGlow;
+        ctx.globalAlpha = (1 - rp) * (spd > 30 ? 0.72 : 0.45);
+        ctx.lineWidth = (3.4 - rp * 2.1) * scaleW;
+        ctx.beginPath();
+        ctx.ellipse(0, 2, (20 + rp * 54) * scaleW, (8 + rp * 22) * scaleW, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Directional Kelvin V-wake + foaming bow wave crest + trailing turbulent current
+      if (spd > 28) {
+        ctx.rotate(ang);
+        const tailLen = Math.min(185, 68 + spd * 0.16) * scaleW;
+        const spread = (32 + Math.sin(activePhase) * 4) * scaleW;
+        ctx.strokeStyle = 'rgba(240, 249, 255, 0.78)';
+        ctx.lineWidth = 3.2 * scaleW;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.74;
+        ctx.beginPath();
+        ctx.moveTo(18 * scaleW, -6 * scaleW);
+        ctx.quadraticCurveTo(-tailLen * 0.35, -spread * 0.55, -tailLen, -spread);
+        ctx.moveTo(18 * scaleW, 6 * scaleW);
+        ctx.quadraticCurveTo(-tailLen * 0.35, spread * 0.55, -tailLen, spread);
+        ctx.stroke();
+
+        // Inner lacy V-wake eddies
+        ctx.strokeStyle = T.waterGlow;
+        ctx.lineWidth = 1.8 * scaleW;
+        ctx.globalAlpha = 0.48;
+        ctx.beginPath();
+        ctx.moveTo(8 * scaleW, 0);
+        ctx.lineTo(-tailLen * 0.82, -spread * 0.52);
+        ctx.moveTo(8 * scaleW, 0);
+        ctx.lineTo(-tailLen * 0.82, spread * 0.52);
+        ctx.stroke();
+
+        // Foaming forward bow wave arc pushing ahead of chest / swimmer arms
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3.4 * scaleW;
+        ctx.globalAlpha = 0.82;
+        ctx.beginPath();
+        ctx.arc(14 * scaleW, 0, 18 * scaleW, -0.82, 0.82);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+    if (this.isInWaterNow && this.pz < 14) {
+      drawSurfaceWake(this.px, this.py, this.pvx, this.pvy, this.isMounted, this.isMounted ? this.horseGait : this.swimPhase);
+    }
+    if (!this.isMounted && this.isInWater(this.horseX, this.horseY)) {
+      drawSurfaceWake(this.horseX, this.horseY, 0, 0, true, this.elapsed * 4.2);
+    }
+
+    // 4. Chunked wind-reactive prairie grass tufts, ferns, wildflowers & mossy fallen logs
     const gx0 = Math.floor(minX / GRASS_CELL);
     const gx1 = Math.ceil(maxX / GRASS_CELL);
     const gy0 = Math.floor(minY / GRASS_CELL);
@@ -2227,20 +4685,61 @@ export class Bleach25DEngine {
         const px = cx * GRASS_CELL + h1 * GRASS_CELL;
         const py = cy * GRASS_CELL + h2 * GRASS_CELL;
         if (Math.hypot(px, py) < 520 || this.isInWater(px, py)) continue;
-        ctx.strokeStyle = T.meadowHighlight;
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(px - 6, py);
-        ctx.quadraticCurveTo(px - 8, py - 12, px - 12, py - 16);
-        ctx.moveTo(px, py);
-        ctx.quadraticCurveTo(px + 2, py - 14, px + 5, py - 18);
-        ctx.moveTo(px + 6, py);
-        ctx.quadraticCurveTo(px + 9, py - 10, px + 14, py - 14);
-        ctx.stroke();
-        if (h1 > 0.78) {
-          ctx.fillStyle = T.accentAlt;
+        const { gust } = this.sampleWind(px, py);
+        const bend = gust * 9.5 + Math.sin(this.elapsed * 4.4 + h1 * 12) * 2.4;
+
+        // Occasional weathered mossy fallen log on forest floor
+        if (h1 > 0.94 && h2 < 0.38) {
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate((h2 - 0.19) * 1.4);
+          ctx.fillStyle = 'rgba(0,0,0,0.22)';
           ctx.beginPath();
-          ctx.arc(px + 12, py + 4, 3.2, 0, Math.PI * 2);
+          ctx.ellipse(2, 6, 36, 9, 0, 0, Math.PI * 2);
+          ctx.fill();
+          const lGrad = ctx.createLinearGradient(0, -7, 0, 7);
+          lGrad.addColorStop(0, '#6b4a33');
+          lGrad.addColorStop(0.55, '#47301f');
+          lGrad.addColorStop(1, '#2b1c12');
+          ctx.fillStyle = lGrad;
+          ctx.beginPath();
+          ctx.roundRect(-34, -6, 68, 12, 5);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(101,132,58,0.62)';
+          ctx.beginPath();
+          ctx.ellipse(-10, -4, 15, 4, 0, 0, Math.PI * 2);
+          ctx.ellipse(14, -3, 10, 3.2, 0.1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          continue;
+        }
+
+        // Dense 5-blade fanning prairie grass tuft with warm sunlit gold tips
+        ctx.strokeStyle = h2 > 0.52 ? T.meadowHighlight : '#a3b16c';
+        ctx.lineWidth = 2.3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(px - 8, py + 1);
+        ctx.quadraticCurveTo(px - 11 + bend * 0.4, py - 10, px - 16 + bend * 0.9, py - 15);
+        ctx.moveTo(px - 4, py);
+        ctx.quadraticCurveTo(px - 5 + bend * 0.52, py - 13, px - 7 + bend * 1.05, py - 19);
+        ctx.moveTo(px, py);
+        ctx.quadraticCurveTo(px + 2 + bend * 0.62, py - 15, px + 6 + bend * 1.25, py - 22);
+        ctx.moveTo(px + 5, py);
+        ctx.quadraticCurveTo(px + 8 + bend * 0.5, py - 12, px + 13 + bend, py - 17);
+        ctx.moveTo(px + 9, py + 1);
+        ctx.quadraticCurveTo(px + 13 + bend * 0.4, py - 8, px + 19 + bend * 0.85, py - 12);
+        ctx.stroke();
+
+        // Delicate nodding meadow wildflower clusters
+        if (h1 > 0.72) {
+          const fwX = px + 12 + bend * 0.45;
+          const fwY = py - 8;
+          ctx.fillStyle = h2 > 0.6 ? '#fef08a' : T.accentAlt;
+          ctx.beginPath();
+          ctx.arc(fwX, fwY, 3.0, 0, Math.PI * 2);
+          ctx.arc(fwX - 8, fwY + 6, 2.3, 0, Math.PI * 2);
+          ctx.arc(fwX + 6, fwY + 5, 2.1, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -2254,6 +4753,60 @@ export class Bleach25DEngine {
       ctx.beginPath();
       ctx.ellipse(sx, sy, 340, 145, 0.12, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // 5b. Ancient Stone Maze floor sanctuaries & golden center beacons
+    for (const [mx, my] of this.mazeCenters) {
+      if (mx < minX - 700 || mx > maxX + 700 || my < minY - 700 || my > maxY + 700) continue;
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.fillStyle = 'rgba(28, 25, 23, 0.34)';
+      ctx.fillRect(-560, -560, 1120, 1120);
+      const beaconGrad = ctx.createRadialGradient(0, 0, 10, 0, 0, 130);
+      beaconGrad.addColorStop(0, 'rgba(250, 204, 21, 0.45)');
+      beaconGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+      ctx.fillStyle = beaconGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 130, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 74 + Math.sin(this.elapsed * 3) * 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5c. Subtle hairline ground aura under nearby essential non-skippable targets
+    if (this.phase === 'PLAYING' && !this.activeDialogue) {
+      const drawSoftAura = (ax: number, ay: number, r: number, col: string) => {
+        if (ax < minX - 180 || ax > maxX + 180 || ay < minY - 180 || ay > maxY + 180) return;
+        const dist = Math.hypot(ax - this.px, ay - this.py);
+        if (dist > 680) return;
+        const alpha = Math.max(0.08, Math.min(0.42, (1 - dist / 680) * 0.48));
+        const pulseR = r + Math.sin(this.elapsed * 1.9) * 8;
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, pulseR, pulseR * 0.48, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      };
+      for (const p of this.pillars) {
+        if (!p.lit && p.friendId) drawSoftAura(p.x, p.y, 58, '#38bdf8');
+      }
+      for (const f of this.friends) {
+        if (!f.rescued) drawSoftAura(f.spec.x, f.spec.y, 76, '#fbbf24');
+      }
+      for (const inf of this.informants) {
+        if (!inf.talked) drawSoftAura(inf.x, inf.y, 54, '#fcd34d');
+      }
+      if (this.friends.every((f) => f.rescued)) {
+        drawSoftAura(this.portalX, this.portalY, 92, '#c084fc');
+      }
     }
 
     // 6. Golden Pressure Seal Plates (floor layer)
@@ -2354,40 +4907,42 @@ export class Bleach25DEngine {
     // 10. Painter's Algorithm Y-Sorted 2.5D Render List
     const list: Renderable[] = [];
 
-    // Chunked procedural trees, lanterns, rocks, torii arches
+    // Chunked procedural trees (diversified & wind-animated), lanterns, rocks
     const pcx0 = Math.floor(minX / PROP_CELL);
     const pcx1 = Math.ceil(maxX / PROP_CELL);
     const pcy0 = Math.floor(minY / PROP_CELL);
     const pcy1 = Math.ceil(maxY / PROP_CELL);
     for (let cx = pcx0; cx <= pcx1; cx++) {
       for (let cy = pcy0; cy <= pcy1; cy++) {
-        const hv = b25Hash(cx, cy, this.worldId + 211);
-        if (hv < 0.24) continue;
-        const ox = (b25Hash(cx + 5, cy + 9, this.worldId + 307) - 0.5) * 240;
-        const oy = (b25Hash(cx - 4, cy + 17, this.worldId + 401) - 0.5) * 240;
-        const x = cx * PROP_CELL + ox;
-        const y = cy * PROP_CELL + oy;
-        if (Math.hypot(x, y) < 620 || this.isInWater(x, y)) continue;
-        // Keep friend clearings open
-        if (this.friends.some((f) => Math.hypot(x - f.spec.x, y - f.spec.y) < 520)) continue;
-        // Keep roads clear
-        let onRoad = false;
-        for (const f of this.friends) {
-          const l2 = f.spec.x * f.spec.x + f.spec.y * f.spec.y;
-          const t = Math.max(0, Math.min(1, (x * f.spec.x + y * f.spec.y) / l2));
-          if (Math.hypot(x - f.spec.x * t, y - f.spec.y * t) < 165) { onRoad = true; break; }
-        }
-        if (onRoad) continue;
-        const sc = 0.85 + hv * 0.65;
+        const prop = this.getCellProp(cx, cy);
+        if (!prop) continue;
         list.push({
-          y,
+          y: prop.y,
           draw: (c) => {
-            if (hv > 0.91) this.drawLantern(c, x, y, sc);
-            else if (hv > 0.82) this.drawRock(c, x, y, sc);
-            else this.drawTree(c, x, y, sc, T);
+            if (prop.kind === 'lantern') this.drawLantern(c, prop.x, prop.y, prop.sc);
+            else if (prop.kind === 'rock') this.drawRock(c, prop.x, prop.y, prop.sc);
+            else this.drawTree(c, prop.x, prop.y, prop.sc, T, prop.species, prop.seed);
           },
         });
       }
+    }
+
+    // Solid Japanese village houses, teahouses & cottages
+    for (const hs of this.houses) {
+      if (hs.x < minX - 240 || hs.x > maxX + 240 || hs.y < minY - 260 || hs.y > maxY + 240) continue;
+      list.push({ y: hs.y, draw: (c) => this.drawHouse25D(c, hs, T) });
+    }
+
+    // Solid Ancient Stone Maze Walls (Y-sorted for proper depth occlusion)
+    for (const mw of this.mazeWalls) {
+      if (mw.x < minX - mw.w - 60 || mw.x > maxX + mw.w + 60 || mw.y < minY - mw.d - mw.h - 40 || mw.y > maxY + mw.d + 60) continue;
+      list.push({ y: mw.y + mw.d, draw: (c) => this.drawMazeWall25D(c, mw) });
+    }
+
+    // World-themed architectural landmarks framing crossroads & sanctuaries!
+    for (const lm of this.landmarkProps) {
+      if (lm.x < minX - 240 || lm.x > maxX + 240 || lm.y < minY - 260 || lm.y > maxY + 240) continue;
+      list.push({ y: lm.y, draw: (c) => this.drawLandmarkProp(c, lm.x, lm.y, lm.kind, lm.sc, T) });
     }
 
     // Senkaimon Dimensional Portal at Soul Crossroads
@@ -2420,10 +4975,22 @@ export class Bleach25DEngine {
       list.push({ y: o.y, draw: (c) => this.drawOrb(c, o.x, o.y) });
     }
 
+    // Treasure Chests & Ancient Lore Shrines
+    for (const tr of this.treasures) {
+      if (tr.x < minX - 100 || tr.x > maxX + 100 || tr.y < minY - 120 || tr.y > maxY + 100) continue;
+      list.push({ y: tr.y, draw: (c) => this.drawTreasure25D(c, tr) });
+    }
+
     // Trapped & Rescued Friends
     for (const f of this.friends) {
       if (f.spec.x < minX - 200 || f.spec.x > maxX + 200 || f.spec.y < minY - 260 || f.spec.y > maxY + 200) continue;
       list.push({ y: f.spec.y, draw: (c) => this.drawFriend(c, f) });
+    }
+
+    // Story Chapter Informant NPCs
+    for (const inf of this.informants) {
+      if (inf.x < minX - 200 || inf.x > maxX + 200 || inf.y < minY - 260 || inf.y > maxY + 200) continue;
+      list.push({ y: inf.y, draw: (c) => this.drawInformant25D(c, inf) });
     }
 
     // Hollows & Boss
@@ -2449,6 +5016,11 @@ export class Bleach25DEngine {
       });
     }
 
+    // Loyal parked Warhorse when dismounted
+    if (!this.isMounted) {
+      list.push({ y: this.horseY, draw: (c) => this.drawHorse25D(c, this.horseX, this.horseY, 0, this.horseFacing, false) });
+    }
+
     // Hero Ichigo with Zangetsu locked toward threats & objectives!
     list.push({ y: this.py, draw: (c) => this.drawIchigo(c) });
 
@@ -2462,17 +5034,18 @@ export class Bleach25DEngine {
       ctx.rotate(wv.angle);
       const rad = wv.bankai ? 72 : 56;
       const lifeRatio = Math.max(0.2, wv.life / wv.maxLife);
+      const col = wv.bankai ? '#ef4444' : wv.waveColor ?? '#38bdf8';
       // Outer additive Reiatsu bloom
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.42 * lifeRatio;
-      ctx.strokeStyle = wv.bankai ? '#ef4444' : '#38bdf8';
+      ctx.strokeStyle = col;
       ctx.lineWidth = wv.bankai ? 26 : 20;
       ctx.beginPath();
       ctx.arc(-4, 0, rad, -1.24, 1.24);
       ctx.stroke();
       // Trailing energy wisp ribbon
       ctx.globalAlpha = 0.5 * lifeRatio;
-      ctx.strokeStyle = wv.bankai ? '#f97316' : '#7dd3fc';
+      ctx.strokeStyle = wv.bankai ? '#f97316' : col;
       ctx.lineWidth = 8;
       ctx.beginPath();
       ctx.arc(-22, 0, rad * 0.88, -1.0, 1.0);
@@ -2480,7 +5053,7 @@ export class Bleach25DEngine {
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       // Core crescent blade
-      ctx.fillStyle = wv.bankai ? '#09090b' : '#38bdf8';
+      ctx.fillStyle = wv.bankai ? '#09090b' : col;
       ctx.strokeStyle = wv.bankai ? '#ef4444' : '#f0f9ff';
       ctx.lineWidth = wv.bankai ? 6.5 : 4.5;
       ctx.beginPath();
@@ -2668,23 +5241,38 @@ export class Bleach25DEngine {
       ctx.restore();
     }
 
-    // 16. Screen-space volumetric diagonal god-rays, daylight glow, speed lines & weather!
+    // 16. Volumetric Crepuscular God Rays + Rayleigh Atmospheric Horizon Glow!
     ctx.save();
-    ctx.fillStyle = T.skyGlow;
-    for (let i = 0; i < 3; i++) {
-      const rx = ((i * w * 0.36 + this.elapsed * 14) % (w + 300)) - 150;
+    ctx.globalCompositeOperation = 'lighter';
+    const rayOriginX = w * 0.82;
+    const rayOriginY = -h * 0.14;
+    for (let i = 0; i < 6; i++) {
+      const baseAng = 1.95 + i * 0.17 + Math.sin(this.elapsed * 0.25 + i * 1.4) * 0.025;
+      const spread = 0.045 + (i % 2) * 0.025;
+      const rayLen = Math.hypot(w, h) * 1.25;
+      const rGrad = ctx.createLinearGradient(
+        rayOriginX,
+        rayOriginY,
+        rayOriginX + Math.cos(baseAng) * rayLen,
+        rayOriginY + Math.sin(baseAng) * rayLen,
+      );
+      rGrad.addColorStop(0, this.bankaiActive ? 'rgba(248,113,113,0.2)' : 'rgba(255,246,204,0.2)');
+      rGrad.addColorStop(0.55, this.bankaiActive ? 'rgba(239,68,68,0.06)' : 'rgba(253,224,71,0.06)');
+      rGrad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = rGrad;
       ctx.beginPath();
-      ctx.moveTo(rx, 0);
-      ctx.lineTo(rx + 140, 0);
-      ctx.lineTo(rx - 180, h);
-      ctx.lineTo(rx - 320, h);
+      ctx.moveTo(rayOriginX, rayOriginY);
+      ctx.lineTo(rayOriginX + Math.cos(baseAng - spread) * rayLen, rayOriginY + Math.sin(baseAng - spread) * rayLen);
+      ctx.lineTo(rayOriginX + Math.cos(baseAng + spread) * rayLen, rayOriginY + Math.sin(baseAng + spread) * rayLen);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
 
-    const sky = ctx.createRadialGradient(w * 0.5, h * 0.14, 60, w * 0.5, h * 0.5, Math.max(w, h) * 0.74);
-    sky.addColorStop(0, T.skyGlow);
+    // Rayleigh atmospheric horizon scattering gradient
+    const sky = ctx.createRadialGradient(w * 0.72, h * 0.06, 40, w * 0.5, h * 0.52, Math.max(w, h) * 0.85);
+    sky.addColorStop(0, this.bankaiActive ? 'rgba(220,38,38,0.18)' : T.skyGlow);
+    sky.addColorStop(0.45, 'rgba(125,211,252,0.05)');
     sky.addColorStop(1, 'rgba(0,0,0,0.28)');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
@@ -2781,6 +5369,24 @@ export class Bleach25DEngine {
         ctx.beginPath();
         ctx.ellipse(d.x, d.y, d.size * 20, d.size * 7, 0, 0, Math.PI * 2);
         ctx.fill();
+      } else if (T.weather === 'sakura' || T.weather === 'leaves') {
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        ctx.rotate(d.rot);
+        ctx.fillStyle = T.weatherColor;
+        ctx.globalAlpha = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(-d.size * 1.25, 0);
+        ctx.quadraticCurveTo(0, -d.size * 0.9, d.size * 1.3, 0);
+        ctx.quadraticCurveTo(0, d.size * 0.9, -d.size * 1.25, 0);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(-d.size * 0.9, 0);
+        ctx.lineTo(d.size * 0.9, 0);
+        ctx.stroke();
+        ctx.restore();
       } else {
         ctx.save();
         ctx.translate(d.x, d.y);
@@ -2793,78 +5399,846 @@ export class Bleach25DEngine {
         ctx.restore();
       }
     }
+    // Sweeping diagonal golden-hour god-ray light shafts for RDR2 frontier atmosphere
+    ctx.save();
+    for (let gi = 0; gi < 3; gi++) {
+      const gx = ((gi * 0.42 + Math.sin(this.elapsed * 0.08 + gi * 1.7) * 0.06) * w);
+      const beamW = 140 + gi * 45;
+      const gRay = ctx.createLinearGradient(gx - 90, 0, gx + 180, h);
+      gRay.addColorStop(0, 'rgba(255, 240, 198, 0.075)');
+      gRay.addColorStop(0.55, 'rgba(255, 232, 172, 0.032)');
+      gRay.addColorStop(1, 'rgba(255, 232, 172, 0)');
+      ctx.fillStyle = gRay;
+      ctx.beginPath();
+      ctx.moveTo(gx - beamW * 0.5, 0);
+      ctx.lineTo(gx + beamW * 0.5, 0);
+      ctx.lineTo(gx + beamW * 1.4, h);
+      ctx.lineTo(gx + beamW * 0.05, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Faint sweeping translucent wind-breeze ribbons gliding across the viewport
+    ctx.strokeStyle = T.weather === 'sakura' ? 'rgba(255,241,242,0.18)' : 'rgba(226,232,240,0.14)';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    for (let wi = 0; wi < 4; wi++) {
+      const wy = ((wi * 197 + 90) % Math.max(260, h - 120)) + Math.sin(this.elapsed * 0.9 + wi) * 24;
+      const wx = w + 180 - ((this.elapsed * (150 + wi * 28) + wi * 380) % (w + 460));
+      const len = 110 + (wi % 2) * 55;
+      ctx.beginPath();
+      ctx.moveTo(wx, wy);
+      ctx.bezierCurveTo(wx + len * 0.35, wy - 14, wx + len * 0.7, wy + 12, wx + len, wy - 6);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
-  private drawTree(ctx: CanvasRenderingContext2D, x: number, y: number, sc: number, T: B25WorldTheme) {
+  private drawMazeWall25D(
+    ctx: CanvasRenderingContext2D,
+    mw: { x: number; y: number; w: number; d: number; h: number },
+  ) {
+    const left = mw.x - mw.w;
+    const width = mw.w * 2;
+    const frontY = mw.y + mw.d;
+    const depth = mw.d * 2;
+    const topY = mw.y - mw.d - mw.h;
+
+    ctx.save();
+    // Contact shadow along the ground base
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.fillRect(left + 6, frontY - 4, width, 16);
+
+    // Front vertical carved stone facade
+    const faceGrad = ctx.createLinearGradient(0, frontY - mw.h, 0, frontY);
+    faceGrad.addColorStop(0, '#57534e');
+    faceGrad.addColorStop(0.55, '#44403c');
+    faceGrad.addColorStop(1, '#292524');
+    ctx.fillStyle = faceGrad;
+    ctx.fillRect(left, frontY - mw.h, width, mw.h);
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(left, frontY - mw.h, width, mw.h);
+
+    // Subtle ashlar stone course lines
+    ctx.strokeStyle = 'rgba(28,25,23,0.48)';
+    ctx.lineWidth = 1.5;
+    for (let cy = frontY - mw.h + 24; cy < frontY - 10; cy += 24) {
+      ctx.beginPath();
+      ctx.moveTo(left, cy);
+      ctx.lineTo(left + width, cy);
+      ctx.stroke();
+    }
+
+    // Upper stone capstone surface with warm highlight rim
+    ctx.fillStyle = '#78716c';
+    ctx.fillRect(left - 2, topY, width + 4, depth);
+    ctx.strokeStyle = '#a8a29e';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(left - 2, topY, width + 4, depth);
+    ctx.restore();
+  }
+
+  private drawHouse25D(ctx: CanvasRenderingContext2D, hs: HouseSpec, T: B25WorldTheme) {
+    const { x, y, w, d, h, kind, roofColor, wallColor, trimColor } = hs;
     ctx.save();
     ctx.translate(x, y);
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+
+    // Soft grounded shadow under entire house footprint
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
     ctx.beginPath();
-    ctx.ellipse(0, 4, 42 * sc, 16 * sc, 0, 0, Math.PI * 2);
+    ctx.ellipse(8, 8, w + 28, d + 12, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    if (T.treeStyle === 'crystal') {
-      ctx.fillStyle = T.foliageA;
-      ctx.strokeStyle = '#0f172a';
+    // Stone foundation plinth
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(-w - 6, -16, (w + 6) * 2, 24);
+    ctx.strokeRect(-w - 6, -16, (w + 6) * 2, 24);
+
+    // Main timber & plaster walls
+    const wallH = h * 0.56;
+    const wallTop = -14 - wallH;
+    const wallGrad = ctx.createLinearGradient(-w, wallTop, w, -14);
+    wallGrad.addColorStop(0, wallColor);
+    wallGrad.addColorStop(1, '#cbd5e1');
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(-w, wallTop, w * 2, wallH);
+    ctx.strokeStyle = trimColor;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(-w, wallTop, w * 2, wallH);
+
+    // Timber columns & horizontal crossbeam
+    ctx.fillStyle = trimColor;
+    for (const px of [-w, -w * 0.36, w * 0.36, w - 7]) {
+      ctx.fillRect(px, wallTop, 7, wallH);
+    }
+    ctx.fillRect(-w, wallTop + wallH * 0.36, w * 2, 5);
+
+    // Glowing Shoji lattice doorway & warm windows
+    ctx.fillStyle = '#fef08a';
+    const doorW = kind === 'teahouse' ? 34 : 26;
+    const doorH = wallH * 0.62;
+    ctx.fillRect(-doorW * 0.5, -14 - doorH, doorW, doorH);
+    ctx.strokeStyle = trimColor;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-doorW * 0.5, -14 - doorH, doorW, doorH);
+    ctx.beginPath();
+    ctx.moveTo(0, -14 - doorH);
+    ctx.lineTo(0, -14);
+    ctx.stroke();
+
+    // Flanking glowing paper windows
+    for (const wx of [-w * 0.68, w * 0.68]) {
+      ctx.fillStyle = '#fde68a';
+      ctx.fillRect(wx - 15, wallTop + 14, 30, 22);
+      ctx.strokeStyle = trimColor;
       ctx.lineWidth = 2;
+      ctx.strokeRect(wx - 15, wallTop + 14, 30, 22);
       ctx.beginPath();
-      ctx.moveTo(0, -108 * sc);
-      ctx.lineTo(24 * sc, -24 * sc);
-      ctx.lineTo(0, 6 * sc);
-      ctx.lineTo(-24 * sc, -24 * sc);
+      ctx.moveTo(wx, wallTop + 14);
+      ctx.lineTo(wx, wallTop + 36);
+      ctx.moveTo(wx - 15, wallTop + 25);
+      ctx.lineTo(wx + 15, wallTop + 25);
+      ctx.stroke();
+    }
+
+    // Teahouse Noren entrance banner
+    if (kind === 'teahouse') {
+      ctx.fillStyle = T.accent;
+      ctx.fillRect(-20, -14 - doorH - 2, 40, 12);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-20, -14 - doorH - 2, 40, 12);
+    }
+
+    // Curved kawara tiled roof + secondary tier for teahouses
+    const drawRoof = (rw: number, yBot: number, yPeak: number) => {
+      const rGrad = ctx.createLinearGradient(0, yPeak, 0, yBot);
+      rGrad.addColorStop(0, roofColor);
+      rGrad.addColorStop(1, '#0f172a');
+      ctx.fillStyle = rGrad;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-rw, yBot);
+      ctx.quadraticCurveTo(-rw * 0.45, (yBot + yPeak) * 0.54, 0, yPeak);
+      ctx.quadraticCurveTo(rw * 0.45, (yBot + yPeak) * 0.54, rw, yBot);
+      ctx.quadraticCurveTo(0, yBot + 8, -rw, yBot);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = T.foliageB;
+
+      // Golden/wood roof ridge ornament
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(-rw * 0.42, yPeak - 4, rw * 0.84, 6);
+    };
+
+    drawRoof(w + 26, wallTop + 6, -h);
+    if (kind === 'teahouse') {
+      drawRoof(w * 0.68, -h + 18, -h - 32);
+    }
+
+    // Swaying porch paper lantern reacting gently to wind
+    const { gust } = this.sampleWind(x, y);
+    const lx = w * 0.54 + gust * 4;
+    const ly = wallTop + 20;
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.54, wallTop + 6);
+    ctx.lineTo(lx, ly);
+    ctx.stroke();
+    ctx.fillStyle = '#fb923c';
+    ctx.beginPath();
+    ctx.ellipse(lx, ly + 6, 5.5, 7.5, gust * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  private drawTree(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    sc: number,
+    T: B25WorldTheme,
+    species: B25RichTreeSpecies = 'sakura',
+    seed = 0.5,
+  ) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    const wind = this.sampleWind(x, y);
+    const phase = seed * 6.283;
+    const flexFactor =
+      species === 'crystal'
+        ? 0.0
+        : species === 'bamboo'
+          ? 1.65
+          : species === 'palm'
+            ? 1.38
+            : species === 'willow' || species === 'birch'
+              ? 1.15
+              : species === 'dead'
+                ? 0.34
+                : species === 'pine' || species === 'snowpine' || species === 'cypress'
+                  ? 0.68
+                  : 0.95;
+
+    // Smooth non-jerky layered elastic harmonic wave synced with travelling valley wind
+    const slowHarm = Math.sin(this.elapsed * 0.88 + phase) * 0.32 + Math.sin(this.elapsed * 1.62 + phase * 1.4) * 0.18;
+    const windCurve = (wind.gust * 0.78 + slowHarm) * flexFactor;
+    const flutter =
+      Math.sin(this.elapsed * 2.7 + phase) * 2.4 +
+      Math.sin(this.elapsed * 4.3 + phase * 1.9) * 0.95 +
+      wind.gust * 5.6;
+
+    // True quadratic bend offset along trunk height (root stays 100% locked to soil at h = 0!)
+    const bendX = (h: number) => {
+      const t = Math.max(0, Math.min(1.4, h / 100));
+      return windCurve * 12.5 * t * t * sc;
+    };
+
+    // Grounded soft ambient occlusion shadow drifting smoothly with the swaying canopy
+    const shOffX = 8 * sc + bendX(85) * 0.52;
+    const shGrad = ctx.createRadialGradient(shOffX, 6 * sc, 5 * sc, shOffX * 0.85, 6 * sc, 58 * sc);
+    shGrad.addColorStop(0, 'rgba(0,0,0,0.36)');
+    shGrad.addColorStop(0.62, 'rgba(0,0,0,0.16)');
+    shGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = shGrad;
+    ctx.beginPath();
+    ctx.ellipse(shOffX * 0.78, 6 * sc, 58 * sc, 19 * sc, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Helper: Flared buttressed bark trunk bending smoothly along a quadratic wind curve!
+    const drawBarkTrunk = (
+      wBase: number,
+      wTop: number,
+      height: number,
+      tiltX = 0,
+      barkMain = T.trunk,
+      barkLight = '#9c6e4b',
+      barkDark = '#21130c',
+    ) => {
+      const topBX = tiltX + bendX(height);
+      const midBX = tiltX * 0.38 + bendX(height * 0.45);
+      // Splayed root buttresses gripping the soil firmly
+      ctx.fillStyle = barkDark;
+      for (const rs of [-1, -0.48, 0.48, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(rs * wBase * 0.3, -12 * sc);
+        ctx.quadraticCurveTo(rs * wBase * 0.64, -1 * sc, rs * wBase * 1.08, 6 * sc);
+        ctx.lineTo(rs * wBase * 0.58, 7.5 * sc);
+        ctx.quadraticCurveTo(rs * wBase * 0.25, 0, rs * wBase * 0.14, -8 * sc);
+        ctx.closePath();
+        ctx.fill();
+      }
+      const grad = ctx.createLinearGradient(-wBase * 0.65, 0, wBase * 0.65 + topBX * 0.4, 0);
+      grad.addColorStop(0, barkLight);
+      grad.addColorStop(0.28, barkMain);
+      grad.addColorStop(0.84, barkDark);
+      ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.moveTo(0, -108 * sc);
-      ctx.lineTo(12 * sc, -22 * sc);
-      ctx.lineTo(-6 * sc, -22 * sc);
+      ctx.moveTo(-wBase * 0.8, 5 * sc);
+      ctx.quadraticCurveTo(-wBase * 0.36 + midBX, -height * 0.4, -wTop * 0.5 + topBX, -height);
+      ctx.lineTo(wTop * 0.5 + topBX, -height);
+      ctx.quadraticCurveTo(wBase * 0.36 + midBX, -height * 0.4, wBase * 0.84, 5 * sc);
       ctx.closePath();
       ctx.fill();
-    } else if (T.treeStyle === 'bamboo') {
-      ctx.fillStyle = T.trunk;
-      for (const ox of [-10, 0, 12]) {
-        ctx.fillRect((ox - 3) * sc, -110 * sc, 6 * sc, 114 * sc);
+      // Organic furrowed bark striations curving seamlessly with the trunk
+      ctx.strokeStyle = 'rgba(18,10,6,0.44)';
+      ctx.lineWidth = Math.max(1, 1.3 * sc);
+      for (const frac of [-0.3, -0.08, 0.14, 0.34]) {
+        ctx.beginPath();
+        ctx.moveTo(wBase * frac * 0.92, 3 * sc);
+        ctx.quadraticCurveTo(
+          wBase * frac * 0.45 + midBX,
+          -height * 0.48,
+          wTop * frac * 0.78 + topBX,
+          -height + 8 * sc,
+        );
+        ctx.stroke();
       }
-      ctx.fillStyle = T.foliageA;
+      ctx.fillStyle = 'rgba(38,68,32,0.34)';
       ctx.beginPath();
-      ctx.ellipse(0, -96 * sc, 36 * sc, 22 * sc, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 3 * sc, wBase * 0.8, 7 * sc, 0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    // Helper: Natural forked wooden primary boughs + delicate phase-lagged secondary twiglets
+    const drawForkedLimbs = (startY: number, spread: number, barkCol: string, swayExtra: number) => {
+      const originX = bendX(startY);
+      ctx.strokeStyle = barkCol;
+      ctx.lineCap = 'round';
+      const boughDefs: [number, number, number][] = [
+        [-spread * 0.96, startY + 26, -0.25],
+        [spread * 0.96, startY + 24, 0.25],
+        [-spread * 0.42, startY + 42, -0.1],
+        [spread * 0.44, startY + 40, 0.12],
+      ];
+      for (let bi = 0; bi < boughDefs.length; bi++) {
+        const [ex, endH, bend] = boughDefs[bi];
+        const lag = Math.sin(this.elapsed * 2.05 + phase + bi * 1.15) * 2.8 * sc;
+        const tipX = ex * sc + bendX(endH) + swayExtra * 0.6 + lag;
+        const tipY = -endH * sc + Math.cos(this.elapsed * 1.7 + phase + bi) * 1.6 * sc;
+        const midX = originX + (tipX - originX) * 0.46;
+        const midY = -startY * sc + (tipY + startY * sc) * 0.42 + bend * 10 * sc;
+        ctx.lineWidth = 5.4 * sc;
+        ctx.beginPath();
+        ctx.moveTo(originX, -startY * sc);
+        ctx.quadraticCurveTo(midX, midY, tipX, tipY);
+        ctx.stroke();
+
+        // Fine forked secondary twig branching smoothly upward from mid-bough
+        const twigX = tipX + (bi % 2 === 0 ? -9 : 9) * sc + lag * 0.55;
+        const twigY = tipY - 11 * sc;
+        ctx.lineWidth = 2.6 * sc;
+        ctx.beginPath();
+        ctx.moveTo(midX, midY);
+        ctx.quadraticCurveTo((midX + twigX) * 0.5, midY - 6 * sc, twigX, twigY);
+        ctx.stroke();
+      }
+    };
+
+    // Helper: Lush organic scalloped botanical leaf cluster with silky wave-rippling blades & midrib sheen
+    const drawLeafCluster = (
+      cx: number,
+      cy: number,
+      r: number,
+      colLight: string,
+      colMid: string,
+      colDark: string,
+      idx: number,
+      isBlossom = false,
+    ) => {
+      const hAbs = -cy;
+      const anchorBX = bendX(hAbs);
+      const leafLag =
+        (flutter * (0.58 + (idx % 3) * 0.16) +
+          Math.sin(this.elapsed * 2.4 + phase + idx * 1.1) * 2.8) *
+        sc;
+      const leafLift = (wind.lift * 2.4 + Math.cos(this.elapsed * 2.1 + phase + idx * 0.9) * 1.2) * sc;
+      const gx = cx * sc + anchorBX + leafLag;
+      const gy = cy * sc + leafLift;
+      const rad = r * sc;
+
+      // Deep shaded inner core mass
+      ctx.fillStyle = colDark;
+      ctx.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * Math.PI * 2 + phase * 0.3;
+        const rr = rad * (0.84 + Math.sin(k * 2.7 + idx) * 0.17);
+        const px = gx + Math.cos(a) * rr * 1.1;
+        const py = gy + Math.sin(a) * rr * 0.86 + 3 * sc;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Overlapping fanning botanical leaf blades rippling smoothly like wind waves
+      const leafCount = 15;
+      for (let k = 0; k < leafCount; k++) {
+        const wavePh = this.elapsed * 3.1 + phase + k * 0.55 + idx * 0.9;
+        const a = (k / leafCount) * Math.PI * 2 + idx * 0.45 + Math.sin(wavePh) * 0.085;
+        const dist = rad * (0.3 + (k % 3) * 0.25);
+        const lx = gx + Math.cos(a) * dist * 1.09 + Math.sin(wavePh) * 1.3 * sc;
+        const ly = gy + Math.sin(a) * dist * 0.82 + Math.cos(wavePh * 0.85) * 0.7 * sc;
+        const topBias = -Math.sin(a) + Math.max(0, wind.swell) * 0.22;
+        const fill = topBias > 0.36 ? colLight : topBias > -0.24 ? colMid : colDark;
+        const lw = (9.6 + (k % 3) * 3.0) * sc;
+        const lh = (5.0 + (k % 2) * 1.7) * sc;
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(a + Math.sin(wavePh * 1.08) * 0.16 + wind.gust * 0.12);
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.moveTo(-lw, 0);
+        ctx.quadraticCurveTo(0, -lh * 1.52, lw * 1.06, 0);
+        ctx.quadraticCurveTo(0, lh * 1.52, -lw, 0);
+        ctx.fill();
+        if (topBias > 0.22) {
+          ctx.strokeStyle = isBlossom ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,235,0.22)';
+          ctx.lineWidth = Math.max(0.6, 0.85 * sc);
+          ctx.beginPath();
+          ctx.moveTo(-lw * 0.72, 0);
+          ctx.lineTo(lw * 0.78, 0);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Sunlit rim highlight sprigs & delicate sakura 5-petal sparkle accents
+      ctx.fillStyle = colLight;
+      for (let s = 0; s < 6; s++) {
+        const a = -Math.PI * 0.94 + (s / 5) * Math.PI * 0.82;
+        const sp = this.elapsed * 3.4 + phase + s * 1.2 + idx;
+        const sx = gx + Math.cos(a) * rad * 0.74 + Math.sin(sp) * 1.4 * sc;
+        const sy = gy + Math.sin(a) * rad * 0.58 + Math.cos(sp) * 0.8 * sc;
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(a + Math.sin(sp) * 0.18);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, (isBlossom ? 5.2 : 7.6) * sc, (isBlossom ? 4.4 : 3.6) * sc, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (isBlossom && s % 2 === 0) {
+          ctx.fillStyle = '#fde68a';
+          ctx.beginPath();
+          ctx.arc(0, 0, 1.3 * sc, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = colLight;
+        }
+        ctx.restore();
+      }
+    };
+
+    if (species === 'crystal') {
+      const grad = ctx.createLinearGradient(-26 * sc, -90 * sc, 26 * sc, 0);
+      grad.addColorStop(0, '#e0f2fe');
+      grad.addColorStop(0.45, T.foliageA);
+      grad.addColorStop(1, '#0f172a');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, -118 * sc);
+      ctx.lineTo(24 * sc, -30 * sc);
+      ctx.lineTo(12 * sc, 6 * sc);
+      ctx.lineTo(-14 * sc, 6 * sc);
+      ctx.lineTo(-26 * sc, -30 * sc);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.48)';
+      ctx.beginPath();
+      ctx.moveTo(0, -118 * sc);
+      ctx.lineTo(6 * sc, -26 * sc);
+      ctx.lineTo(-14 * sc, -32 * sc);
+      ctx.closePath();
       ctx.fill();
       ctx.fillStyle = T.foliageB;
       ctx.beginPath();
-      ctx.ellipse(10 * sc, -106 * sc, 22 * sc, 12 * sc, 0, 0, Math.PI * 2);
+      ctx.moveTo(28 * sc, -66 * sc);
+      ctx.lineTo(38 * sc, -14 * sc);
+      ctx.lineTo(16 * sc, 4 * sc);
+      ctx.lineTo(12 * sc, -26 * sc);
+      ctx.closePath();
       ctx.fill();
-    } else if (T.treeStyle === 'dead') {
-      ctx.strokeStyle = T.trunk;
-      ctx.lineWidth = 8 * sc;
+    } else if (species === 'bamboo') {
+      const stalks: [number, number][] = [[-14, 0.92], [0, 1.12], [14, 0.88]];
+      for (let idx = 0; idx < stalks.length; idx++) {
+        const [ox, hScale] = stalks[idx];
+        const hTot = 118 * sc * hScale;
+        const tipBend = bendX(118 * hScale) + (flutter * 0.85 + Math.sin(this.elapsed * 2.5 + phase + idx) * 4.2) * sc;
+        const g = ctx.createLinearGradient((ox - 4) * sc, 0, (ox + 4) * sc, 0);
+        g.addColorStop(0, '#a3e635');
+        g.addColorStop(0.5, '#15803d');
+        g.addColorStop(1, '#14532d');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo((ox - 3.8) * sc, 2 * sc);
+        ctx.quadraticCurveTo(ox * sc + tipBend * 0.32, -hTot * 0.5, ox * sc + tipBend - 2.8 * sc, -hTot);
+        ctx.lineTo(ox * sc + tipBend + 2.8 * sc, -hTot);
+        ctx.quadraticCurveTo((ox + 4) * sc + tipBend * 0.32, -hTot * 0.5, (ox + 3.8) * sc, 2 * sc);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(254,249,195,0.68)';
+        ctx.lineWidth = 2 * sc;
+        for (let ny = 18; ny < 108; ny += 19) {
+          const frac = ny / 118;
+          const bx = ox * sc + tipBend * frac * frac;
+          const by = -ny * sc * hScale;
+          ctx.beginPath();
+          ctx.moveTo(bx - 4.2 * sc, by);
+          ctx.lineTo(bx + 4.2 * sc, by);
+          ctx.stroke();
+        }
+        // Fluttering pointed lance-shaped bamboo leaf plumes at two heights!
+        for (const hFrac of [0.76, 0.94]) {
+          const fanBaseX = ox * sc + tipBend * hFrac * hFrac;
+          const fanBaseY = -hTot * hFrac;
+          const leavesHere = hFrac > 0.85 ? 8 : 5;
+          for (let lf = 0; lf < leavesHere; lf++) {
+            const la =
+              -Math.PI +
+              0.22 +
+              (lf / Math.max(1, leavesHere - 1)) * (Math.PI - 0.44) +
+              Math.sin(this.elapsed * 3.8 + phase + idx + lf * 0.7) * 0.14 +
+              wind.gust * 0.14;
+            ctx.save();
+            ctx.translate(fanBaseX, fanBaseY + (lf % 2) * 5 * sc);
+            ctx.rotate(la);
+            ctx.fillStyle = lf % 3 === 0 ? '#6ee7b7' : lf % 2 === 0 ? '#10b981' : '#059669';
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(15 * sc, -4.4 * sc, 30 * sc, 0);
+            ctx.quadraticCurveTo(15 * sc, 4.4 * sc, 0, 0);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+      }
+    } else if (species === 'dead') {
+      drawBarkTrunk(24 * sc, 8 * sc, 88 * sc, 2 * sc, '#3f3834', '#57534e', '#1c1917');
+      ctx.strokeStyle = '#3f3834';
+      ctx.lineWidth = 6 * sc;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(0, -82 * sc);
-      ctx.moveTo(0, -48 * sc);
-      ctx.lineTo(-28 * sc, -78 * sc);
-      ctx.moveTo(0, -56 * sc);
-      ctx.lineTo(26 * sc, -88 * sc);
+      ctx.moveTo(bendX(48), -48 * sc);
+      ctx.quadraticCurveTo(-18 * sc + bendX(62), -62 * sc, -36 * sc + bendX(84), -84 * sc);
+      ctx.moveTo(-18 * sc + bendX(64), -64 * sc);
+      ctx.lineTo(-14 * sc + bendX(92), -92 * sc);
+      ctx.moveTo(bendX(58), -58 * sc);
+      ctx.quadraticCurveTo(16 * sc + bendX(70), -70 * sc, 32 * sc + bendX(96), -96 * sc);
+      ctx.moveTo(14 * sc + bendX(74), -74 * sc);
+      ctx.lineTo(24 * sc + bendX(102), -102 * sc);
       ctx.stroke();
+    } else if (species === 'cypress') {
+      drawBarkTrunk(16 * sc, 8 * sc, 46 * sc);
+      for (let tier = 0; tier < 6; tier++) {
+        const wTier = (27 - tier * 3.4) * sc;
+        const hBot = 22 + tier * 17;
+        const hTop = 52 + tier * 19;
+        const bxBot = bendX(hBot);
+        const bxTop = bendX(hTop) + flutter * (0.24 + tier * 0.22) * sc;
+        const cGrad = ctx.createLinearGradient(-wTier + bxTop, -hTop * sc, wTier + bxBot, -hBot * sc);
+        cGrad.addColorStop(0, T.foliageB);
+        cGrad.addColorStop(0.5, '#15803d');
+        cGrad.addColorStop(1, '#052e16');
+        ctx.fillStyle = cGrad;
+        ctx.beginPath();
+        ctx.moveTo(bxTop, -hTop * sc);
+        ctx.quadraticCurveTo(wTier * 1.05 + bxBot * 0.6 + bxTop * 0.4, (-(hTop + hBot) * 0.58) * sc, wTier * 0.92 + bxBot, -hBot * sc);
+        ctx.lineTo(wTier * 0.36 + bxBot, -hBot * sc + 4 * sc);
+        ctx.lineTo(bxBot, -hBot * sc + 1 * sc);
+        ctx.lineTo(-wTier * 0.36 + bxBot, -hBot * sc + 4 * sc);
+        ctx.lineTo(-wTier * 0.92 + bxBot, -hBot * sc);
+        ctx.quadraticCurveTo(-wTier * 1.05 + bxBot * 0.6 + bxTop * 0.4, (-(hTop + hBot) * 0.58) * sc, bxTop, -hTop * sc);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (species === 'pine' || species === 'snowpine') {
+      drawBarkTrunk(21 * sc, 9 * sc, 64 * sc);
+      // 6 lush feathery curving conifer bough tiers with per-tier wind phase lag!
+      for (let tier = 0; tier < 6; tier++) {
+        const wTier = (56 - tier * 7.8) * sc;
+        const hBot = 18 + tier * 15.5;
+        const hTop = 54 + tier * 15.5;
+        const bxBot = bendX(hBot);
+        const bxTop = bendX(hTop);
+        const tierLag = Math.sin(this.elapsed * 2.3 + phase + tier * 0.72) * (1.2 + tier * 0.75) * sc + flutter * (0.14 + tier * 0.14) * sc;
+        const yBot = -hBot * sc;
+        const yTop = -hTop * sc;
+        // Underside deep shadow layer
+        ctx.fillStyle = '#081710';
+        ctx.beginPath();
+        ctx.moveTo(bxTop + tierLag, yTop + 5 * sc);
+        ctx.quadraticCurveTo(wTier * 0.65 + bxBot + tierLag * 0.5, yBot - 6 * sc, wTier + 2 * sc + bxBot + tierLag * 0.48, yBot + 5 * sc);
+        ctx.lineTo(wTier * 0.44 + bxBot + tierLag * 0.36, yBot + 10 * sc);
+        ctx.lineTo(bxBot + tierLag * 0.3, yBot + 5 * sc);
+        ctx.lineTo(-wTier * 0.44 + bxBot + tierLag * 0.36, yBot + 10 * sc);
+        ctx.lineTo(-wTier - 2 * sc + bxBot + tierLag * 0.48, yBot + 5 * sc);
+        ctx.closePath();
+        ctx.fill();
+        // Rich shaded conifer needles with jagged scalloped bough skirts
+        const fGrad = ctx.createLinearGradient(-wTier * 0.5 + bxTop, yTop, wTier * 0.5 + bxBot, yBot);
+        fGrad.addColorStop(0, tier >= 4 && species === 'snowpine' ? '#f8fafc' : species === 'pine' ? '#4ade80' : T.foliageB);
+        fGrad.addColorStop(0.55, species === 'pine' ? '#166534' : T.foliageA);
+        fGrad.addColorStop(1, '#0d2b1c');
+        ctx.fillStyle = fGrad;
+        ctx.beginPath();
+        ctx.moveTo(bxTop + tierLag, yTop);
+        ctx.quadraticCurveTo(wTier * 0.52 + bxBot * 0.4 + bxTop * 0.6 + tierLag * 0.6, (yTop + yBot) * 0.55, wTier + bxBot + tierLag * 0.48, yBot);
+        ctx.lineTo(wTier * 0.68 + bxBot + tierLag * 0.42, yBot + 5.5 * sc);
+        ctx.lineTo(wTier * 0.42 + bxBot + tierLag * 0.38, yBot + 1 * sc);
+        ctx.lineTo(wTier * 0.18 + bxBot + tierLag * 0.34, yBot + 6.5 * sc);
+        ctx.lineTo(bxBot + tierLag * 0.32, yBot + 2 * sc);
+        ctx.lineTo(-wTier * 0.18 + bxBot + tierLag * 0.34, yBot + 6.5 * sc);
+        ctx.lineTo(-wTier * 0.42 + bxBot + tierLag * 0.38, yBot + 1 * sc);
+        ctx.lineTo(-wTier * 0.68 + bxBot + tierLag * 0.42, yBot + 5.5 * sc);
+        ctx.lineTo(-wTier + bxBot + tierLag * 0.48, yBot);
+        ctx.quadraticCurveTo(-wTier * 0.52 + bxBot * 0.4 + bxTop * 0.6 + tierLag * 0.6, (yTop + yBot) * 0.55, bxTop + tierLag, yTop);
+        ctx.closePath();
+        ctx.fill();
+        if (species === 'snowpine' && tier < 5) {
+          ctx.fillStyle = 'rgba(248,250,252,0.92)';
+          ctx.beginPath();
+          ctx.moveTo(bxTop + tierLag, yTop);
+          ctx.lineTo(wTier * 0.52 + bxBot * 0.4 + bxTop * 0.6 + tierLag * 0.62, yTop + 16 * sc);
+          ctx.quadraticCurveTo(wTier * 0.2 + bxTop + tierLag * 0.55, yTop + 21 * sc, bxTop + tierLag * 0.55, yTop + 16 * sc);
+          ctx.quadraticCurveTo(-wTier * 0.2 + bxTop + tierLag * 0.55, yTop + 21 * sc, -wTier * 0.52 + bxBot * 0.4 + bxTop * 0.6 + tierLag * 0.62, yTop + 16 * sc);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    } else if (species === 'palm') {
+      const palmBaseArch = 14 * sc;
+      const palmTopX = palmBaseArch + bendX(94) + flutter * 0.45 * sc;
+      drawBarkTrunk(22 * sc, 9 * sc, 94 * sc, palmBaseArch);
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 1.6 * sc;
+      for (let ry = 14; ry < 88; ry += 9) {
+        const t = ry / 94;
+        const cx = palmBaseArch * t + bendX(ry) * 0.96;
+        ctx.beginPath();
+        ctx.moveTo(cx - (8 - t * 3.5) * sc, -ry * sc);
+        ctx.lineTo(cx + (8 - t * 3.5) * sc, -ry * sc);
+        ctx.stroke();
+      }
+      // Coconut cluster tucked cleanly under the frond crown
+      ctx.fillStyle = '#451a03';
+      for (const [ox, oy] of [[-5, -86], [5, -86], [0, -83]]) {
+        ctx.beginPath();
+        ctx.arc(palmTopX + ox * sc, oy * sc, 3.6 * sc, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // 9 sweeping feathery pinnate fronds with paired leaflets swaying continuously in waves!
+      for (let f = 0; f < 9; f++) {
+        const frondFlutter = Math.sin(this.elapsed * 3.0 + phase + f * 0.78) * 0.13 + wind.gust * 0.15;
+        const ang = -Math.PI * 0.98 + (f / 8) * Math.PI * 1.24 + frondFlutter;
+        const fLen = (50 + (f % 2) * 9) * sc;
+        const midX = palmTopX + Math.cos(ang) * fLen * 0.56;
+        const midY = -92 * sc + Math.sin(ang) * fLen * 0.34 - 11 * sc;
+        const endX = palmTopX + Math.cos(ang) * fLen;
+        const endY = -92 * sc + Math.sin(ang) * fLen * 0.58 + 16 * sc;
+
+        ctx.strokeStyle = '#3f6212';
+        ctx.lineWidth = 2.6 * sc;
+        ctx.beginPath();
+        ctx.moveTo(palmTopX, -92 * sc);
+        ctx.quadraticCurveTo(midX, midY, endX, endY);
+        ctx.stroke();
+
+        // Paired drooping leaflets along both sides of the curving rachis
+        for (let lf = 1; lf <= 9; lf++) {
+          const lt = lf / 9;
+          const bx = (1 - lt) * (1 - lt) * palmTopX + 2 * (1 - lt) * lt * midX + lt * lt * endX;
+          const by = (1 - lt) * (1 - lt) * -92 * sc + 2 * (1 - lt) * lt * midY + lt * lt * endY;
+          const lLen = (15.5 - lt * 5.5) * sc;
+          const leafWag = Math.sin(this.elapsed * 4.2 + phase + f + lf * 0.5) * 1.8 * sc;
+          ctx.fillStyle = lf % 2 === 0 ? '#65a30d' : '#15803d';
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + Math.cos(ang + 1.1) * lLen * 0.55 + leafWag, by + lLen);
+          ctx.lineTo(bx + Math.cos(ang) * 4 * sc, by + 2 * sc);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    } else if (species === 'willow') {
+      drawBarkTrunk(25 * sc, 13 * sc, 72 * sc);
+      drawForkedLimbs(48, 34, '#3d2817', flutter * 0.55 * sc);
+      drawLeafCluster(-22, -78, 25, '#bef264', '#65a30d', '#166534', 0);
+      drawLeafCluster(22, -76, 24, '#bef264', '#65a30d', '#166534', 1);
+      drawLeafCluster(0, -90, 29, '#d9f99d', '#84cc16', '#365314', 2);
+
+      // 16 graceful flowing willow curtains adorned with tiny rippling leaf droplets!
+      const crownBX = bendX(74);
+      for (let d = -7; d <= 8; d++) {
+        const ox = d * 6.5 * sc + crownBX + flutter * 0.35 * sc;
+        const vineWave = (wind.gust * 16 + Math.sin(this.elapsed * 2.4 + d * 0.58 + phase) * 9.5) * sc;
+        const dropLen = (50 + (Math.abs(d) % 3) * 11) * sc;
+        const startY = -72 * sc;
+        ctx.strokeStyle = d % 2 === 0 ? '#a3e635' : '#4d7c0f';
+        ctx.lineWidth = (2.0 + (d % 2) * 0.45) * sc;
+        ctx.beginPath();
+        ctx.moveTo(ox, startY);
+        ctx.bezierCurveTo(
+          ox + vineWave * 0.36,
+          startY + dropLen * 0.36,
+          ox + vineWave * 0.88,
+          startY + dropLen * 0.72,
+          ox + vineWave * 1.18,
+          startY + dropLen,
+        );
+        ctx.stroke();
+
+        // Tiny drooping willow leaflets along each vine
+        ctx.fillStyle = d % 2 === 0 ? '#bef264' : '#65a30d';
+        for (let lt = 0.3; lt <= 0.92; lt += 0.3) {
+          const lx = ox + vineWave * (lt * lt * 1.12);
+          const ly = startY + dropLen * lt;
+          ctx.beginPath();
+          ctx.ellipse(lx + (d % 2 === 0 ? 2 : -2) * sc, ly, 2.8 * sc, 1.3 * sc, 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (species === 'birch') {
+      drawBarkTrunk(16 * sc, 8 * sc, 72 * sc, 0, '#e2e8f0', '#f8fafc', '#94a3b8');
+      ctx.fillStyle = '#1e293b';
+      for (let sy = 14; sy <= 58; sy += 10) {
+        ctx.fillRect(-5 * sc + bendX(sy), -sy * sc, 7 * sc, 2.2 * sc);
+      }
+      drawForkedLimbs(48, 22, '#cbd5e1', flutter * 0.52 * sc);
+      drawLeafCluster(-24, -70, 22, '#fef08a', '#84cc16', '#3f6212', 0);
+      drawLeafCluster(24, -68, 21, '#fef08a', '#84cc16', '#3f6212', 1);
+      drawLeafCluster(-8, -92, 26, '#fef9c3', '#a3e635', '#4d7c0f', 2);
+      drawLeafCluster(16, -86, 23, '#fef08a', '#84cc16', '#3f6212', 3);
+      drawLeafCluster(2, -106, 22, '#fefce8', '#bef264', '#4d7c0f', 4);
+    } else if (species === 'maple') {
+      drawBarkTrunk(22 * sc, 12 * sc, 60 * sc);
+      drawForkedLimbs(40, 26, '#3a2214', flutter * 0.48 * sc);
+      drawLeafCluster(-28, -62, 26, '#fb923c', '#ea580c', '#7c2d12', 0);
+      drawLeafCluster(28, -60, 25, '#fb923c', '#dc2626', '#7f1d1d', 1);
+      drawLeafCluster(-10, -84, 30, '#fdba74', '#ef4444', '#991b1b', 2);
+      drawLeafCluster(14, -78, 28, '#fde047', '#f97316', '#9a3412', 3);
+      drawLeafCluster(0, -98, 26, '#fef08a', '#fb923c', '#b91c1c', 4);
+    } else if (species === 'oak') {
+      drawBarkTrunk(28 * sc, 15 * sc, 62 * sc);
+      drawForkedLimbs(40, 32, '#3a2518', flutter * 0.42 * sc);
+      drawLeafCluster(-34, -58, 30, '#4ade80', '#15803d', '#052e16', 0);
+      drawLeafCluster(34, -56, 29, '#4ade80', '#15803d', '#052e16', 1);
+      drawLeafCluster(0, -66, 35, '#86efac', '#16a34a', '#14532d', 2);
+      drawLeafCluster(-20, -86, 32, '#86efac', '#22c55e', '#15803d', 3);
+      drawLeafCluster(20, -84, 30, '#86efac', '#22c55e', '#15803d', 4);
+      drawLeafCluster(0, -100, 28, '#bbf7d0', '#4ade80', '#16a34a', 5);
     } else {
-      ctx.fillStyle = T.trunk;
-      ctx.strokeStyle = '#1e1b18';
+      // Lush Sakura blossom tree with visible forked branches, blossom clusters & golden stamen glints!
+      drawBarkTrunk(26 * sc, 14 * sc, 62 * sc);
+      drawForkedLimbs(42, 30, '#472a25', flutter * 0.5 * sc);
+      drawLeafCluster(-32, -58, 29, '#fbcfe8', '#ec4899', '#831843', 0, true);
+      drawLeafCluster(32, -56, 28, '#fbcfe8', '#ec4899', '#831843', 1, true);
+      drawLeafCluster(0, -66, 34, '#fce7f3', '#f472b6', '#9d174d', 2, true);
+      drawLeafCluster(-18, -84, 31, '#fdf2f8', '#f9a8d4', '#be185d', 3, true);
+      drawLeafCluster(18, -82, 29, '#fdf2f8', '#f9a8d4', '#be185d', 4, true);
+      drawLeafCluster(0, -98, 28, '#ffffff', '#fbcfe8', '#db2777', 5, true);
+    }
+    ctx.restore();
+  }
+
+  private drawLandmarkProp(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    kind: B25LandmarkKind,
+    sc: number,
+    T: B25WorldTheme,
+  ) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 62 * sc, 20 * sc, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (kind === 'pyramid') {
+      ctx.fillStyle = '#c2a16d';
+      ctx.beginPath();
+      ctx.moveTo(0, -118 * sc);
+      ctx.lineTo(68 * sc, 4);
+      ctx.lineTo(-68 * sc, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#e6c993';
+      ctx.beginPath();
+      ctx.moveTo(0, -118 * sc);
+      ctx.lineTo(14 * sc, 4);
+      ctx.lineTo(-68 * sc, 4);
+      ctx.closePath();
+      ctx.fill();
+    } else if (kind === 'obelisk') {
+      ctx.fillStyle = '#18181b';
+      ctx.strokeStyle = T.bossColor;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -148 * sc);
+      ctx.lineTo(22 * sc, -116 * sc);
+      ctx.lineTo(28 * sc, 4);
+      ctx.lineTo(-28 * sc, 4);
+      ctx.lineTo(-22 * sc, -116 * sc);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = T.bossColor;
+      ctx.fillRect(-4 * sc, -108 * sc, 8 * sc, 78 * sc);
+    } else if (kind === 'crystal') {
+      ctx.fillStyle = T.accent;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(0, -144 * sc);
+      ctx.lineTo(32 * sc, -48 * sc);
+      ctx.lineTo(16 * sc, 4);
+      ctx.lineTo(-26 * sc, 4);
+      ctx.lineTo(-36 * sc, -62 * sc);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#e0f2fe';
+      ctx.beginPath();
+      ctx.moveTo(0, -144 * sc);
+      ctx.lineTo(12 * sc, -48 * sc);
+      ctx.lineTo(-14 * sc, -58 * sc);
+      ctx.closePath();
+      ctx.fill();
+    } else if (kind === 'pagoda') {
+      for (let tier = 0; tier < 3; tier++) {
+        const wTier = (56 - tier * 10) * sc;
+        const base = (-tier * 36) * sc;
+        ctx.fillStyle = '#fef3c7';
+        ctx.fillRect(-wTier * 0.6, base - 26 * sc, wTier * 1.2, 28 * sc);
+        ctx.fillStyle = T.bossColor;
+        ctx.beginPath();
+        ctx.moveTo(-wTier, base - 24 * sc);
+        ctx.lineTo(0, base - 46 * sc);
+        ctx.lineTo(wTier, base - 24 * sc);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (kind === 'ruin_arch') {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = '#334155';
       ctx.lineWidth = 2;
-      ctx.fillRect(-10 * sc, -48 * sc, 20 * sc, 52 * sc);
-      ctx.strokeRect(-10 * sc, -48 * sc, 20 * sc, 52 * sc);
-      ctx.fillStyle = T.foliageA;
-      ctx.beginPath();
-      ctx.arc(0, -76 * sc, 42 * sc, 0, Math.PI * 2);
-      ctx.arc(-28 * sc, -58 * sc, 28 * sc, 0, Math.PI * 2);
-      ctx.arc(28 * sc, -58 * sc, 28 * sc, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = T.foliageB;
-      ctx.beginPath();
-      ctx.arc(-8 * sc, -86 * sc, 24 * sc, 0, Math.PI * 2);
-      ctx.arc(16 * sc, -72 * sc, 18 * sc, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(-46 * sc, -108 * sc, 20 * sc, 112 * sc);
+      ctx.strokeRect(-46 * sc, -108 * sc, 20 * sc, 112 * sc);
+      ctx.fillRect(26 * sc, -108 * sc, 20 * sc, 112 * sc);
+      ctx.strokeRect(26 * sc, -108 * sc, 20 * sc, 112 * sc);
+      ctx.fillRect(-52 * sc, -122 * sc, 104 * sc, 18 * sc);
+      ctx.strokeRect(-52 * sc, -122 * sc, 104 * sc, 18 * sc);
+    } else {
+      ctx.fillStyle = '#991b1b';
+      ctx.fillRect(-44 * sc, -104 * sc, 12 * sc, 108 * sc);
+      ctx.fillRect(32 * sc, -104 * sc, 12 * sc, 108 * sc);
+      ctx.fillRect(-58 * sc, -110 * sc, 116 * sc, 12 * sc);
+      ctx.fillRect(-48 * sc, -88 * sc, 96 * sc, 8 * sc);
     }
     ctx.restore();
   }
@@ -2872,27 +6246,50 @@ export class Bleach25DEngine {
   private drawLantern(ctx: CanvasRenderingContext2D, x: number, y: number, sc: number) {
     ctx.save();
     ctx.translate(x, y);
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    // Warm light pool glowing on ground beneath stone lantern
+    const pool = ctx.createRadialGradient(0, 3 * sc, 2 * sc, 0, 3 * sc, 48 * sc);
+    pool.addColorStop(0, 'rgba(253,224,71,0.34)');
+    pool.addColorStop(1, 'rgba(253,224,71,0)');
+    ctx.fillStyle = pool;
     ctx.beginPath();
-    ctx.ellipse(0, 3, 18 * sc, 7 * sc, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 3 * sc, 48 * sc, 18 * sc, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#64748b';
-    ctx.fillRect(-6 * sc, -36 * sc, 12 * sc, 38 * sc);
-    const grd = ctx.createRadialGradient(0, -40 * sc, 2, 0, -40 * sc, 44 * sc);
-    grd.addColorStop(0, 'rgba(253,224,71,0.8)');
+    // Carved shaded stone base & pillar
+    const sGrad = ctx.createLinearGradient(-10 * sc, 0, 10 * sc, 0);
+    sGrad.addColorStop(0, '#cbd5e1');
+    sGrad.addColorStop(0.55, '#64748b');
+    sGrad.addColorStop(1, '#334155');
+    ctx.fillStyle = sGrad;
+    ctx.fillRect(-13 * sc, -7 * sc, 26 * sc, 10 * sc);
+    ctx.fillRect(-6 * sc, -38 * sc, 12 * sc, 32 * sc);
+    ctx.fillRect(-14 * sc, -42 * sc, 28 * sc, 6 * sc);
+    // Glowing lantern firebox & ambient halo
+    const grd = ctx.createRadialGradient(0, -48 * sc, 2, 0, -48 * sc, 54 * sc);
+    grd.addColorStop(0, 'rgba(254,249,195,0.9)');
+    grd.addColorStop(0.45, 'rgba(253,224,71,0.42)');
     grd.addColorStop(1, 'rgba(253,224,71,0)');
     ctx.fillStyle = grd;
     ctx.beginPath();
-    ctx.arc(0, -40 * sc, 44 * sc, 0, Math.PI * 2);
+    ctx.arc(0, -48 * sc, 54 * sc, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#fef08a';
-    ctx.fillRect(-8 * sc, -48 * sc, 16 * sc, 14 * sc);
+    ctx.fillRect(-8 * sc, -55 * sc, 16 * sc, 14 * sc);
+    // Carved stone lattice corner mullions
     ctx.fillStyle = '#334155';
+    ctx.fillRect(-9 * sc, -55 * sc, 3 * sc, 14 * sc);
+    ctx.fillRect(6 * sc, -55 * sc, 3 * sc, 14 * sc);
+    ctx.fillRect(-1.2 * sc, -55 * sc, 2.4 * sc, 14 * sc);
+    // Curved pagoda stone cap with finial
+    ctx.fillStyle = '#475569';
     ctx.beginPath();
-    ctx.moveTo(-16 * sc, -48 * sc);
-    ctx.lineTo(0, -60 * sc);
-    ctx.lineTo(16 * sc, -48 * sc);
+    ctx.moveTo(-19 * sc, -54 * sc);
+    ctx.quadraticCurveTo(-7 * sc, -61 * sc, 0, -66 * sc);
+    ctx.quadraticCurveTo(7 * sc, -61 * sc, 19 * sc, -54 * sc);
     ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.arc(0, -68 * sc, 3.2 * sc, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -2900,21 +6297,79 @@ export class Bleach25DEngine {
   private drawRock(ctx: CanvasRenderingContext2D, x: number, y: number, sc: number) {
     ctx.save();
     ctx.translate(x, y);
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    // Soft grounded ambient occlusion shadow
+    const shGrad = ctx.createRadialGradient(6 * sc, 5 * sc, 3 * sc, 5 * sc, 5 * sc, 40 * sc);
+    shGrad.addColorStop(0, 'rgba(15,20,16,0.42)');
+    shGrad.addColorStop(0.65, 'rgba(15,20,16,0.16)');
+    shGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = shGrad;
     ctx.beginPath();
-    ctx.ellipse(0, 4, 28 * sc, 11 * sc, 0, 0, Math.PI * 2);
+    ctx.ellipse(5 * sc, 5 * sc, 40 * sc, 14 * sc, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#64748b';
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 2;
+
+    // Stratified weathered granite boulder (warm sunlit top, cool slate flank)
+    const rGrad = ctx.createLinearGradient(-28 * sc, -34 * sc, 28 * sc, 6 * sc);
+    rGrad.addColorStop(0, '#d6d3c9');
+    rGrad.addColorStop(0.38, '#8d928e');
+    rGrad.addColorStop(0.72, '#575e62');
+    rGrad.addColorStop(1, '#2f353b');
+    ctx.fillStyle = rGrad;
     ctx.beginPath();
-    ctx.moveTo(-26 * sc, 2);
-    ctx.lineTo(-16 * sc, -26 * sc);
-    ctx.lineTo(12 * sc, -30 * sc);
-    ctx.lineTo(28 * sc, 2);
+    ctx.moveTo(-30 * sc, 3 * sc);
+    ctx.lineTo(-25 * sc, -16 * sc);
+    ctx.lineTo(-9 * sc, -33 * sc);
+    ctx.lineTo(14 * sc, -30 * sc);
+    ctx.lineTo(28 * sc, -12 * sc);
+    ctx.lineTo(32 * sc, 4 * sc);
     ctx.closePath();
     ctx.fill();
+
+    // Warm sunlit upper-left ridge facet
+    ctx.fillStyle = 'rgba(255,244,218,0.34)';
+    ctx.beginPath();
+    ctx.moveTo(-25 * sc, -16 * sc);
+    ctx.lineTo(-9 * sc, -33 * sc);
+    ctx.lineTo(14 * sc, -30 * sc);
+    ctx.lineTo(4 * sc, -13 * sc);
+    ctx.closePath();
+    ctx.fill();
+
+    // Deep cool right shadow facet
+    ctx.fillStyle = 'rgba(18,24,36,0.42)';
+    ctx.beginPath();
+    ctx.moveTo(4 * sc, -13 * sc);
+    ctx.lineTo(14 * sc, -30 * sc);
+    ctx.lineTo(28 * sc, -12 * sc);
+    ctx.lineTo(32 * sc, 4 * sc);
+    ctx.lineTo(6 * sc, 4 * sc);
+    ctx.closePath();
+    ctx.fill();
+
+    // Stratified mineral bands & crisp geological fracture lines
+    ctx.strokeStyle = 'rgba(22,28,34,0.42)';
+    ctx.lineWidth = Math.max(1, 1.3 * sc);
+    ctx.beginPath();
+    ctx.moveTo(-12 * sc, -21 * sc);
+    ctx.lineTo(-4 * sc, -10 * sc);
+    ctx.lineTo(-8 * sc, 2 * sc);
+    ctx.moveTo(-22 * sc, -8 * sc);
+    ctx.lineTo(22 * sc, -6 * sc);
     ctx.stroke();
+
+    // Lush mossy lichen cap draping the upper ridge + base damp moss
+    ctx.fillStyle = 'rgba(104,134,58,0.56)';
+    ctx.beginPath();
+    ctx.ellipse(-4 * sc, -26 * sc, 13 * sc, 5 * sc, -0.1, 0, Math.PI * 2);
+    ctx.ellipse(9 * sc, -23 * sc, 8 * sc, 3.8 * sc, 0.16, 0, Math.PI * 2);
+    ctx.ellipse(-18 * sc, 1 * sc, 10 * sc, 4.2 * sc, 0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tiny companion pebbles for natural grounded silhouette
+    ctx.fillStyle = '#475159';
+    ctx.beginPath();
+    ctx.ellipse(27 * sc, 5 * sc, 7 * sc, 4.2 * sc, 0.2, 0, Math.PI * 2);
+    ctx.ellipse(-28 * sc, 5 * sc, 5.2 * sc, 3.4 * sc, -0.2, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -2951,6 +6406,62 @@ export class Bleach25DEngine {
     ctx.font = '800 11px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(ready ? 'SENKAIMON OPEN [F]' : 'SENKAIMON GATE', 0, -184);
+    ctx.restore();
+  }
+
+  private drawTreasure25D(ctx: CanvasRenderingContext2D, t: TreasureEntity) {
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 24, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (!t.opened) {
+      const grd = ctx.createRadialGradient(0, -18, 4, 0, -18, 44);
+      grd.addColorStop(0, t.kind === 'shrine' ? 'rgba(56,189,248,0.5)' : 'rgba(250,204,21,0.52)');
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.arc(0, -18, 44, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (t.kind === 'shrine') {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-18, -10, 36, 12);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(-12, -38, 24, 28);
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.moveTo(-22, -38);
+      ctx.lineTo(0, -52);
+      ctx.lineTo(22, -38);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = t.opened ? '#64748b' : '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(0, -24 + Math.sin(this.elapsed * 4 + t.id) * 2, 6, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#78350f';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.2;
+      ctx.fillRect(-20, -26, 40, 26);
+      ctx.strokeRect(-20, -26, 40, 26);
+      ctx.fillStyle = t.opened ? '#451a03' : '#92400e';
+      ctx.fillRect(-21, t.opened ? -38 : -34, 42, 10);
+      ctx.strokeRect(-21, t.opened ? -38 : -34, 42, 10);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-4, -22, 8, 9);
+    }
+
+    if (!t.opened) {
+      ctx.fillStyle = '#fef08a';
+      ctx.font = '800 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(t.kind === 'shrine' ? 'RELIC [F]' : 'TREASURE [F]', 0, -56);
+    }
     ctx.restore();
   }
 
@@ -3054,9 +6565,16 @@ export class Bleach25DEngine {
 
   private drawFriend(ctx: CanvasRenderingContext2D, f: FriendEntity) {
     const s = f.spec;
+    const isChad = s.id === 'chad';
+    const isRukia = s.id === 'rukia';
+    const isOrihime = s.id === 'orihime';
+    const isUryu = s.id === 'uryu';
+    const isRenji = s.id === 'renji';
+    const sc = isChad ? 1.18 : isRukia ? 0.92 : 1.0;
+
     ctx.save();
     ctx.translate(s.x, s.y);
-    // Tall glowing sky beacon pillar so you can spot trapped friends across huge 60x vistas!
+    // Tall glowing sky beacon pillar so you can spot trapped friends across huge vistas!
     if (!f.rescued) {
       const beam = ctx.createLinearGradient(0, 0, 0, -480);
       beam.addColorStop(0, `${s.accent}66`);
@@ -3064,39 +6582,282 @@ export class Bleach25DEngine {
       ctx.fillStyle = beam;
       ctx.fillRect(-26, -480, 52, 480);
     }
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    // Soft ground contact shadow
+    const sh = ctx.createRadialGradient(0, 4, 2, 0, 4, 28 * sc);
+    sh.addColorStop(0, 'rgba(0,0,0,0.38)');
+    sh.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sh;
     ctx.beginPath();
-    ctx.ellipse(0, 4, 24, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 4, 28 * sc, 10 * sc, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Body
-    ctx.fillStyle = s.robe;
+    ctx.save();
+    ctx.scale(sc, sc);
+    const bob = f.rescued ? Math.sin(this.elapsed * 3.4 + s.x) * 2.5 : 0;
+    ctx.translate(0, bob);
+
+    // Uryu's flowing white Quincy shoulder cape behind body
+    if (isUryu) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#60a5fa';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-16, -48);
+      ctx.lineTo(-26, -2);
+      ctx.lineTo(26, -2);
+      ctx.lineTo(16, -48);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Orihime's long cascading orange-chestnut hair behind shoulders
+    if (isOrihime) {
+      ctx.fillStyle = '#ea580c';
+      ctx.beginPath();
+      ctx.roundRect(-18, -68, 36, 52, 10);
+      ctx.fill();
+    }
+
+    // Lower body / pleated hakama / school skirt / tunic
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.8;
+    if (isRukia || isRenji) {
+      ctx.fillStyle = '#0e131d';
+      ctx.beginPath();
+      ctx.moveTo(-14, -28);
+      ctx.lineTo(-20, -4);
+      ctx.lineTo(20, -4);
+      ctx.lineTo(14, -28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // White tabi & straw waraji sandals
+      for (const sx of [-7, 7]) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(sx - 4, -5, 8, 5);
+        ctx.fillStyle = '#c7aa77';
+        ctx.fillRect(sx - 5, -1, 10, 4);
+      }
+      // Upper Shihakusho kosode
+      ctx.fillStyle = '#0e131d';
+      ctx.beginPath();
+      ctx.roundRect(-15, -52, 30, 28, 5);
+      ctx.fill();
+      ctx.stroke();
+      // White shitagi V-collar + obi waist sash
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-7, -50);
+      ctx.lineTo(0, -39);
+      ctx.lineTo(7, -50);
+      ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-15, -29, 30, 6);
+      if (isRenji) {
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(-15, -27, 30, 2.5);
+      }
+    } else if (isOrihime) {
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath();
+      ctx.moveTo(-12, -26);
+      ctx.lineTo(-18, -6);
+      ctx.lineTo(18, -6);
+      ctx.lineTo(12, -26);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.roundRect(-13, -50, 26, 26, 5);
+      ctx.fill();
+      ctx.stroke();
+      // Crimson school ribbon bow
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(-6, -47, 12, 5);
+      ctx.fillRect(-4, -44, 3, 10);
+      ctx.fillRect(1, -44, 3, 10);
+    } else if (isUryu) {
+      // Crisp white Quincy tunic with signature cobalt blue cross
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.roundRect(-15, -52, 30, 48, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#2563eb';
+      ctx.fillRect(-2.5, -48, 5, 32);
+      ctx.fillRect(-12, -38, 24, 5);
+      ctx.fillRect(-15, -28, 30, 5);
+    } else {
+      // Chad muscular torso + open collar + dark jeans + silver coin necklace
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-15, -26, 30, 28);
+      ctx.fillStyle = '#f1f5f9';
+      ctx.beginPath();
+      ctx.roundRect(-18, -54, 36, 30, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#b9835b';
+      ctx.beginPath();
+      ctx.moveTo(-7, -53);
+      ctx.lineTo(0, -37);
+      ctx.lineTo(7, -53);
+      ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(0, -40, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Iconic Signature Weapons & Arms!
+    if (isChad) {
+      // Massive black-and-crimson armored Brazo Derecha de Gigante right arm!
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(14, -52, 16, 40, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(15, -44, 14, 4);
+      ctx.fillRect(15, -32, 14, 4);
+    } else if (isRukia) {
+      // White Sode no Shirayuki sword & flowing silk ribbon
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(14, -36);
+      ctx.lineTo(36, -64);
+      ctx.stroke();
+      ctx.strokeStyle = '#bae6fd';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(12, -32);
+      ctx.quadraticCurveTo(22, -16, 16, -2);
+      ctx.stroke();
+    } else if (isUryu) {
+      // Glowing cobalt-blue Ginrei Kojaku spiritual bow
+      ctx.strokeStyle = '#60a5fa';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(-20, -36, 18, -Math.PI * 0.6, Math.PI * 0.6);
+      ctx.stroke();
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-24, -36);
+      ctx.lineTo(4, -36);
+      ctx.stroke();
+    } else if (isRenji) {
+      // Segmented jagged Zabimaru whip blade
+      ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.4;
+      for (let k = 0; k < 4; k++) {
+        ctx.fillRect(14 + k * 6, -42 - k * 8, 8, 6);
+        ctx.strokeRect(14 + k * 6, -42 - k * 8, 8, 6);
+      }
+      // 6th Division white armband
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-19, -46, 7, 5);
+    } else if (isOrihime) {
+      // 6 tiny glowing Shun Shun Rikka petals orbiting softly
+      for (let k = 0; k < 6; k++) {
+        const a = this.elapsed * 2 + (k / 6) * Math.PI * 2;
+        ctx.fillStyle = '#fb7185';
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * 28, -42 + Math.sin(a) * 14, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Head with authentic anime jawline & skin tone
+    ctx.fillStyle = isChad ? '#b9835b' : '#f5cfb2';
     ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.roundRect(-14, -44, 28, 44, 6);
+    ctx.arc(0, -61, 12.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#fde68a';
-    ctx.beginPath();
-    ctx.arc(0, -56, 12, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+
+    // Eyes + Uryu's gleaming glasses!
+    const eyeCol = isRukia ? '#6366f1' : isOrihime ? '#b45309' : isUryu ? '#2563eb' : isRenji ? '#d97706' : '#29170a';
+    for (const sx of [-4.5, 4.5]) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(sx - 2.6, -63, 5.2, 3.6);
+      ctx.fillStyle = eyeCol;
+      ctx.fillRect(sx - 1.6, -62.5, 3.2, 2.8);
+      if (isUryu) {
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(sx - 3.6, -64.2, 7.2, 5.2);
+      }
+    }
+
+    // Authentic Hairstyles & Signature Headgear
     ctx.fillStyle = s.hair;
-    ctx.beginPath();
-    ctx.arc(0, -61, 12, Math.PI, Math.PI * 2);
-    ctx.fill();
+    if (isRukia) {
+      // Flared jet-black bob + iconic SINGLE center strand hanging on forehead!
+      ctx.beginPath();
+      ctx.arc(0, -64, 13.5, Math.PI * 0.9, Math.PI * 2.1);
+      ctx.fill();
+      ctx.fillRect(-14, -64, 5, 13);
+      ctx.fillRect(9, -64, 5, 13);
+      ctx.beginPath();
+      ctx.moveTo(-2, -74);
+      ctx.lineTo(2, -74);
+      ctx.lineTo(0, -56);
+      ctx.closePath();
+      ctx.fill();
+    } else if (isOrihime) {
+      // Orange bangs + unmistakable twin pale-blue 6-petal hairpins!
+      ctx.beginPath();
+      ctx.arc(0, -64, 13.8, Math.PI, Math.PI * 2);
+      ctx.fill();
+      for (const px of [-12, 12]) {
+        ctx.fillStyle = '#7dd3fc';
+        ctx.beginPath();
+        ctx.arc(px, -62, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (isRenji) {
+      // Wild blazing crimson spiky high ponytail + white visor headband + tribal brow tattoo!
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-13, -72, 26, 4);
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(-8, -68, 16, 2);
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.moveTo(-8, -73);
+      ctx.lineTo(-18, -94);
+      ctx.lineTo(-2, -82);
+      ctx.lineTo(0, -98);
+      ctx.lineTo(6, -82);
+      ctx.lineTo(18, -92);
+      ctx.lineTo(10, -73);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, -65, 13.2, Math.PI * 0.95, Math.PI * 2.05);
+      ctx.fill();
+    }
+
+    ctx.restore();
 
     // Energy cage if still trapped
     if (!f.rescued) {
       ctx.strokeStyle = s.accent;
       ctx.lineWidth = 3;
       ctx.globalAlpha = 0.72;
-      ctx.strokeRect(-28, -82, 56, 86);
+      ctx.strokeRect(-28 * sc, -84 * sc, 56 * sc, 88 * sc);
       for (const bx of [-14, 0, 14]) {
         ctx.beginPath();
-        ctx.moveTo(bx, -82);
-        ctx.lineTo(bx, 4);
+        ctx.moveTo(bx * sc, -84 * sc);
+        ctx.lineTo(bx * sc, 4);
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
@@ -3105,7 +6866,89 @@ export class Bleach25DEngine {
     ctx.fillStyle = f.rescued ? '#86efac' : '#fde047';
     ctx.font = '800 11px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(f.rescued ? `${s.name} (FREED)` : s.name, 0, -94);
+    ctx.fillText(f.rescued ? `${s.name} (FREED)` : s.name, 0, -98 * sc);
+    ctx.restore();
+  }
+
+  private drawInformant25D(ctx: CanvasRenderingContext2D, inf: Informant25D) {
+    ctx.save();
+    ctx.translate(inf.x, inf.y);
+
+    // Pulsing ground quest ring
+    ctx.strokeStyle = inf.talked ? '#94a3b8' : inf.accentColor;
+    ctx.lineWidth = 2.6;
+    ctx.globalAlpha = inf.talked ? 0.4 : 0.85;
+    ctx.beginPath();
+    ctx.ellipse(0, 3, 30 + Math.sin(this.elapsed * 4 + inf.id) * 4, 11, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.36)';
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 24, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Frontier traveler coat
+    ctx.fillStyle = inf.coatColor;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-16, -48);
+    ctx.lineTo(16, -48);
+    ctx.lineTo(22, -4);
+    ctx.lineTo(-22, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Scroll satchel strap
+    ctx.strokeStyle = inf.accentColor;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-12, -46);
+    ctx.lineTo(13, -18);
+    ctx.stroke();
+
+    // Head
+    ctx.fillStyle = '#f2c9a8';
+    ctx.beginPath();
+    ctx.arc(0, -58, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Wide traveler kasa / cowboy hat
+    ctx.fillStyle = inf.hatColor;
+    ctx.beginPath();
+    ctx.ellipse(0, -65, 24, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -66, 11, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bobbing quest marker (?) or (✓)
+    const bob = Math.sin(this.elapsed * 4.2 + inf.id) * 5;
+    ctx.fillStyle = inf.talked ? '#4ade80' : '#fbbf24';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -96 + bob, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#090d16';
+    ctx.font = '900 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(inf.talked ? '✓' : '?', 0, -95 + bob);
+
+    // Name label
+    ctx.fillStyle = inf.talked ? '#cbd5e1' : '#fef08a';
+    ctx.font = '800 11px sans-serif';
+    ctx.fillText(inf.name, 0, -118 + bob);
     ctx.restore();
   }
 
@@ -3211,12 +7054,562 @@ export class Bleach25DEngine {
     }
   }
 
+  private drawHorse25D(
+    ctx: CanvasRenderingContext2D,
+    hx: number,
+    hy: number,
+    hz: number,
+    facing: number,
+    moving: boolean,
+  ) {
+    ctx.save();
+    ctx.translate(hx, hy);
+
+    // Layered soft ground contact shadow (or water ripples when Warhorse swims!)
+    const horseInWater = this.isMounted ? this.isInWaterNow : this.isInWater(hx, hy) && hz < 14;
+    const shScale = Math.max(0.4, 1 - hz / 200);
+    if (horseInWater) {
+      for (let r = 0; r < 2; r++) {
+        const rp = (this.elapsed * 0.85 + r * 0.5) % 1;
+        ctx.strokeStyle = r === 0 ? '#e0f2fe' : this.theme.waterGlow;
+        ctx.globalAlpha = (1 - rp) * 0.72;
+        ctx.lineWidth = 2.8 - rp * 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 3, 38 + rp * 34, 14 + rp * 13, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else {
+      const shGrad = ctx.createRadialGradient(0, 4, 6 * shScale, 0, 4, 48 * shScale);
+      shGrad.addColorStop(0, 'rgba(10,6,4,0.52)');
+      shGrad.addColorStop(0.6, 'rgba(10,6,4,0.28)');
+      shGrad.addColorStop(1, 'rgba(10,6,4,0)');
+      ctx.fillStyle = shGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 48 * shScale, 15 * shScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle golden speed aura while galloping
+    if (moving && this.isGalloping && !horseInWater) {
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.5)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 3, 55 + Math.sin(this.elapsed * 16) * 4, 17, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    const t = this.elapsed;
+    const pawCycle = t % 5.4;
+    const idlePaw = !moving && !horseInWater && pawCycle > 4.0 && pawCycle < 4.9
+      ? Math.sin(((pawCycle - 4.0) / 0.9) * Math.PI)
+      : 0;
+    const swishPulse = !moving && !horseInWater ? Math.pow(Math.max(0, Math.sin(t * 0.65)), 6) : 0;
+    const earTwitch = !moving ? Math.pow(Math.max(0, Math.sin(t * 1.85 + 0.9)), 18) * 3.5 : 0;
+    const grazeDip = !moving && !horseInWater ? Math.pow(Math.max(0, Math.sin(t * 0.42 - 0.6)), 2) * 6.5 : 0;
+
+    const surfaceWaveBob = horseInWater ? Math.sin(hx * 0.02 - t * 2.8) * 3.2 : 0;
+    const bob = horseInWater
+      ? surfaceWaveBob + Math.sin(this.swimPhase) * (moving ? 3.4 : 2.1)
+      : moving
+        ? Math.abs(Math.sin(this.horseGait)) * (this.isGalloping ? 7.2 : 3.4)
+        : Math.sin(t * 2.2) * 1.7;
+    const pitch = horseInWater
+      ? (moving ? -0.11 : -0.04) + Math.sin(this.swimPhase * 0.7) * 0.032
+      : moving
+        ? Math.sin(this.horseGait) * (this.isGalloping ? 0.085 : 0.032)
+        : Math.sin(t * 1.05) * 0.016;
+    const swimSinkY = horseInWater ? 27 : 0;
+    ctx.translate(0, -hz - bob + swimSinkY);
+    ctx.scale(facing >= 0 ? 1 : -1, 1);
+    ctx.rotate(pitch);
+
+    const p = horseInWater ? (moving ? this.horseGait : t * 4.4) : this.horseGait;
+    const amp = horseInWater ? (moving ? 17.5 : 8.5) : moving ? (this.isGalloping ? 22 : 12.5) : 0;
+    const headBob = horseInWater
+      ? -6.5 + Math.sin(p * 0.5) * 2.2 // Proudly lifted head & muzzle above water waves!
+      : moving
+        ? Math.sin(p - 0.3) * (this.isGalloping ? 5.5 : 2.6)
+        : Math.sin(t * 1.45) * 3.2 + grazeDip;
+    const tailSway = horseInWater
+      ? -28 + Math.sin(t * 3.2) * 6.5
+      : moving
+        ? (this.isGalloping ? -30 : -15) + Math.sin(p * 1.25) * 7
+        : Math.sin(t * 2.1) * 5.2 + Math.sin(t * 10.5) * 9.0 * swishPulse;
+
+    // Articulated equine leg renderer (muscular upper thigh/arm, knee/hock, slim cannon, fetlock, white sock, flared hoof & iron shoe)
+    const drawLeg = (
+      hipX: number,
+      hipY: number,
+      isHind: boolean,
+      sOff: number,
+      farSide: boolean,
+      hasSock: boolean,
+    ) => {
+      const pawThis = !moving && !horseInWater && !isHind && !farSide;
+      const swingX = horseInWater
+        ? Math.sin(p + sOff) * amp
+        : moving
+          ? Math.sin(p + sOff) * amp
+          : pawThis
+            ? 2 + idlePaw * 8.5
+            : isHind
+              ? -2 + Math.sin(t * 0.72) * 0.8
+              : 1 - Math.sin(t * 0.72) * 0.8;
+      const liftY = horseInWater
+        ? (Math.cos(p + sOff) * 0.5 + 0.65) * (moving ? 14 : 8)
+        : moving
+          ? Math.max(0, Math.cos(p + sOff)) * (this.isGalloping ? 13 : 6)
+          : pawThis
+            ? idlePaw * 9.5
+            : 0;
+      const hoofX = hipX + swingX;
+      const hoofY = -3 - liftY;
+      // Realistic hind hock angles back; front knee angles gently forward
+      const midX = isHind
+        ? hipX * 0.6 + hoofX * 0.4 - 7.5
+        : hipX * 0.45 + hoofX * 0.55 + 4.5;
+      const midY = (hipY + hoofY) * 0.52 - (moving ? liftY * 0.25 : 0);
+      const fetX = midX * 0.14 + hoofX * 0.86 + (isHind ? 1.5 : 2.2);
+      const fetY = hoofY - 6.5;
+
+      const coatUpper = farSide ? '#321b0f' : '#5e351d';
+      const coatLower = farSide ? '#23130a' : '#3a2011';
+      const sockCol = farSide ? '#cbd5e1' : '#f1f5f9';
+
+      // Muscular upper leg (thigh / forearm)
+      ctx.fillStyle = coatUpper;
+      ctx.beginPath();
+      if (isHind) {
+        ctx.moveTo(hipX - 8.5, hipY - 2);
+        ctx.quadraticCurveTo(hipX + 7, hipY + 4, midX + 3.8, midY);
+        ctx.lineTo(midX - 3.6, midY + 1);
+        ctx.quadraticCurveTo(hipX - 11, hipY + 12, hipX - 8.5, hipY - 2);
+      } else {
+        ctx.moveTo(hipX - 6.5, hipY - 1);
+        ctx.lineTo(hipX + 6.5, hipY - 1);
+        ctx.lineTo(midX + 3.1, midY);
+        ctx.lineTo(midX - 3.2, midY);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Slight highlight sheen on near-side shoulder/thigh muscle
+      if (!farSide) {
+        ctx.strokeStyle = 'rgba(210, 148, 96, 0.36)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(hipX + 2, hipY + 3);
+        ctx.lineTo(midX + 1.5, midY - 2);
+        ctx.stroke();
+      }
+
+      // Slim cannon bone
+      ctx.strokeStyle = coatLower;
+      ctx.lineWidth = 5.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(midX, midY);
+      ctx.lineTo(fetX, fetY);
+      ctx.stroke();
+
+      // White sock marking on lower cannon + pastern
+      if (hasSock) {
+        ctx.strokeStyle = sockCol;
+        ctx.lineWidth = 4.6;
+        ctx.beginPath();
+        ctx.moveTo(midX * 0.42 + fetX * 0.58, midY * 0.42 + fetY * 0.58);
+        ctx.lineTo(fetX, fetY);
+        ctx.lineTo(hoofX - 1, hoofY - 2.5);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = coatLower;
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.moveTo(fetX, fetY);
+        ctx.lineTo(hoofX - 1, hoofY - 2.5);
+        ctx.stroke();
+      }
+
+      // Fetlock tuft
+      ctx.fillStyle = farSide ? '#140c08' : '#21140d';
+      ctx.beginPath();
+      ctx.moveTo(fetX - 2, fetY - 1);
+      ctx.lineTo(fetX - 5.5, fetY + 4.5);
+      ctx.lineTo(fetX + 0.5, fetY + 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Flared dark glossy hoof + metallic iron shoe rim
+      ctx.fillStyle = '#15100c';
+      ctx.beginPath();
+      ctx.moveTo(hoofX - 4.2, hoofY - 4.2);
+      ctx.lineTo(hoofX + 3.2, hoofY - 4.2);
+      ctx.lineTo(hoofX + 5.2, hoofY + 1.5);
+      ctx.lineTo(hoofX - 4.8, hoofY + 1.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(hoofX - 4.5, hoofY + 1.3);
+      ctx.lineTo(hoofX + 5.0, hoofY + 1.3);
+      ctx.stroke();
+    };
+
+    if (horseInWater) {
+      // Faint translucent underwater paddling legs seen beneath the river surface (never dry on top of water!)
+      ctx.save();
+      ctx.globalAlpha = 0.24;
+      drawLeg(-23, -34, true, Math.PI, true, true);
+      drawLeg(21, -33, false, Math.PI, true, false);
+      drawLeg(-19, -33, true, 0, false, true);
+      drawLeg(25, -33, false, 0, false, true);
+      ctx.restore();
+
+      // Clip horse torso, saddle, neck, head & tail strictly ABOVE the chest waterline (y <= -28)!
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-140, -175, 280, 147);
+      ctx.clip();
+    } else {
+      // Far-side legs (behind torso)
+      drawLeg(-23, -34, true, Math.PI, true, true);
+      drawLeg(21, -33, false, this.isGalloping ? 0.8 : Math.PI, true, false);
+    }
+
+    // Multi-layered lush flowing tail
+    const drawTailStrand = (ox: number, w: number, col: string, lift: number, drop: number) => {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = w;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-34, -44 + ox);
+      ctx.bezierCurveTo(
+        -50 + tailSway * 0.35,
+        -43 + lift,
+        -55 + tailSway * 0.72,
+        -29 + lift,
+        -53 + tailSway,
+        -12 + drop + (this.isGalloping && moving ? -12 : 0),
+      );
+      ctx.stroke();
+    };
+    drawTailStrand(1, 9.5, '#120b07', 2, 2);
+    drawTailStrand(-1, 6.2, '#1f130b', -1, -2);
+    drawTailStrand(0, 3.2, '#472816', 0, -4);
+
+    // Sculpted anatomical torso (haunches, narrow waist/flank, broad chest & high withers)
+    const bodyGrad = ctx.createLinearGradient(0, -56, 0, -20);
+    bodyGrad.addColorStop(0, '#7c4727'); // Sunlit warm bay top line
+    bodyGrad.addColorStop(0.32, '#5e351d'); // Rich chestnut coat
+    bodyGrad.addColorStop(0.75, '#432413'); // Deep flank shadow
+    bodyGrad.addColorStop(1, '#2a160b'); // Dark underside belly
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = '#1f1008';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-33, -43);
+    ctx.bezierCurveTo(-39, -30, -34, -22, -20, -23); // Rounded hindquarter
+    ctx.bezierCurveTo(-6, -20, 8, -20, 22, -22); // Ribcage & belly
+    ctx.bezierCurveTo(37, -23, 41, -35, 34, -46); // Deep muscular chest
+    ctx.quadraticCurveTo(23, -55, 13, -52); // High withers slope
+    ctx.quadraticCurveTo(-4, -50, -19, -53); // Back / croup rise
+    ctx.quadraticCurveTo(-30, -54, -33, -43);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Soft sunlit coat specular highlights on rump & shoulder
+    ctx.fillStyle = 'rgba(234, 179, 128, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(-22, -45, 11, 5, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(24, -40, 8.5, 5.5, 0.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Near-side legs (dry/on-land only — when swimming they are submerged under the waterline clip!)
+    if (!horseInWater) {
+      drawLeg(-19, -33, true, 0, false, true);
+      drawLeg(25, -33, false, this.isGalloping ? Math.PI + 0.8 : 0, false, true);
+    }
+
+    // Girth cinch strap under barrel
+    ctx.strokeStyle = '#24140b';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(9, -39);
+    ctx.lineTo(11, -21);
+    ctx.stroke();
+
+    // Chest breastplate leather collar + brushed gold medallion
+    ctx.strokeStyle = '#3d1c0c';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(14, -46);
+    ctx.quadraticCurveTo(28, -36, 37, -37);
+    ctx.stroke();
+    ctx.fillStyle = '#eab308';
+    ctx.strokeStyle = '#713f12';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(34, -37, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Quilted crimson & gold frontier-samurai saddle blanket
+    ctx.fillStyle = '#8f1d1d';
+    ctx.beginPath();
+    ctx.roundRect(-18, -53, 33, 22, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    // Embroidered corner diamond trim
+    ctx.fillStyle = '#fde68a';
+    ctx.beginPath();
+    ctx.moveTo(-12, -35);
+    ctx.lineTo(-9, -38);
+    ctx.lineTo(-6, -35);
+    ctx.lineTo(-9, -32);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(8, -35);
+    ctx.lineTo(11, -38);
+    ctx.lineTo(14, -35);
+    ctx.lineTo(11, -32);
+    ctx.closePath();
+    ctx.fill();
+
+    // Rolled canvas bedroll behind saddle cantle
+    ctx.fillStyle = '#c8b89d';
+    ctx.strokeStyle = '#5c4b34';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(-21, -59, 9, 10, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Hanging leather saddlebag with brass buckle
+    ctx.fillStyle = '#4e230f';
+    ctx.strokeStyle = '#241007';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.roundRect(-18, -44, 11, 12, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(-14, -39, 3, 2.6);
+
+    // Contoured leather saddle seat, high cantle & pommel horn
+    ctx.fillStyle = '#662b12';
+    ctx.strokeStyle = '#2a1207';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-14, -56);
+    ctx.quadraticCurveTo(-2, -50, 9, -56);
+    ctx.lineTo(13, -60); // Pommel horn
+    ctx.lineTo(15, -52);
+    ctx.quadraticCurveTo(-1, -46, -15, -50);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Leather fender strap + brushed brass stirrup
+    ctx.strokeStyle = '#4a200d';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-1, -48);
+    ctx.lineTo(0, -33);
+    ctx.stroke();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.roundRect(-4.5, -34, 9, 7, 3);
+    ctx.stroke();
+
+    // Sculpted arched muscular neck (seamless taper from chest/withers to poll)
+    const neckGrad = ctx.createLinearGradient(20, -40, 48, -76);
+    neckGrad.addColorStop(0, '#5e351d');
+    neckGrad.addColorStop(0.55, '#6e3f23');
+    neckGrad.addColorStop(1, '#4c2a16');
+    ctx.fillStyle = neckGrad;
+    ctx.strokeStyle = '#1f1008';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(15, -51);
+    ctx.bezierCurveTo(25, -72 + headBob * 0.6, 36, -80 + headBob, 45, -78 + headBob); // High crest
+    ctx.lineTo(44, -61 + headBob); // Throatlatch
+    ctx.bezierCurveTo(42, -50 + headBob * 0.4, 38, -36, 33, -31); // Muscular neck front
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Layered flowing dark mane strands + wind whip
+    const maneWhip = moving ? (this.isGalloping ? -11 : -5) + Math.sin(p * 1.4) * 3 : Math.sin(this.elapsed * 2.5) * 1.5;
+    for (let m = 0; m < 6; m++) {
+      const t = m / 5;
+      const mx = 18 + t * 24;
+      const my = -52 - Math.sin(t * Math.PI * 0.72) * 26 + headBob * t;
+      ctx.strokeStyle = m % 2 === 0 ? '#140c08' : '#26170e';
+      ctx.lineWidth = 5.4 - t * 1.3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(mx, my);
+      ctx.quadraticCurveTo(mx - 6 + maneWhip * 0.6, my + 7, mx - 9 + maneWhip, my + 14 - t * 2);
+      ctx.stroke();
+    }
+
+    // Back ear (far side)
+    ctx.fillStyle = '#381e10';
+    ctx.beginPath();
+    ctx.moveTo(39, -76 + headBob);
+    ctx.lineTo(41, -87 + headBob);
+    ctx.lineTo(46, -77 + headBob);
+    ctx.closePath();
+    ctx.fill();
+
+    // Realistic dished equine head (cranium, rounded cheek jowl, tapered nasal bridge, muzzle & chin)
+    ctx.fillStyle = '#5e351d';
+    ctx.strokeStyle = '#1f1008';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(41, -78 + headBob); // Poll
+    ctx.quadraticCurveTo(50, -76 + headBob, 53, -68 + headBob); // Forehead
+    ctx.quadraticCurveTo(57, -64 + headBob, 63, -58 + headBob); // Gently dished nasal bridge
+    ctx.quadraticCurveTo(66, -54 + headBob, 62, -50 + headBob); // Soft muzzle tip
+    ctx.quadraticCurveTo(58, -48 + headBob, 53, -52 + headBob); // Chin & lower jaw
+    ctx.quadraticCurveTo(46, -53 + headBob, 40, -61 + headBob); // Muscular cheek jowl
+    ctx.quadraticCurveTo(38, -70 + headBob, 41, -78 + headBob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Forelock tuft between ears
+    ctx.strokeStyle = '#140c08';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(46, -78 + headBob);
+    ctx.quadraticCurveTo(51, -74 + headBob, 53, -68 + headBob);
+    ctx.stroke();
+
+    // Alert curved near ear with shadowed inner hollow + idle twitch
+    ctx.fillStyle = '#5e351d';
+    ctx.strokeStyle = '#1f1008';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(42, -76 + headBob);
+    ctx.quadraticCurveTo(42 - earTwitch, -88 + headBob, 47 - earTwitch * 1.2, -89 + headBob);
+    ctx.quadraticCurveTo(49 - earTwitch * 0.4, -82 + headBob, 48, -75 + headBob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#29150c';
+    ctx.beginPath();
+    ctx.moveTo(44, -77 + headBob);
+    ctx.lineTo(46, -85 + headBob);
+    ctx.lineTo(47.2, -76.5 + headBob);
+    ctx.closePath();
+    ctx.fill();
+
+    // Tapered white facial blaze + soft pinkish muzzle snip
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(51, -72 + headBob);
+    ctx.lineTo(61.5, -58.5 + headBob);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(244, 194, 194, 0.58)';
+    ctx.beginPath();
+    ctx.ellipse(62.5, -54.5 + headBob, 2.5, 3, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dark flared nostril
+    ctx.fillStyle = '#180c08';
+    ctx.beginPath();
+    ctx.ellipse(60.6, -55 + headBob, 1.5, 2.2, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glossy liquid dark eye with specular catchlight
+    ctx.fillStyle = '#090706';
+    ctx.beginPath();
+    ctx.arc(49.5, -67.5 + headBob, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(50.3, -68.3 + headBob, 0.85, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Leather headstall bridle (browband, cheek strap & noseband) + brass bit ring
+    ctx.strokeStyle = '#2d150a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(45, -75 + headBob);
+    ctx.lineTo(54, -55 + headBob);
+    ctx.moveTo(46, -73 + headBob);
+    ctx.lineTo(52, -70 + headBob);
+    ctx.moveTo(55, -59 + headBob);
+    ctx.lineTo(62, -52 + headBob);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.arc(56.5, -52.5 + headBob, 3.0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Flowing curved leather reins from bit ring sweeping smoothly back to saddle pommel
+    ctx.strokeStyle = '#241007';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(55, -52.5 + headBob);
+    ctx.quadraticCurveTo(34, -44 + headBob * 0.4, 13, -57);
+    ctx.stroke();
+
+    // Translucent river waterline meniscus, bow-wave foam collar & splashes while Warhorse swims!
+    if (horseInWater) {
+      ctx.restore(); // End chest waterline clip before drawing the foaming water surface meniscus!
+      ctx.save();
+      ctx.rotate(-pitch);
+      // Translucent shallow-teal water veil covering everything below the chest line
+      ctx.fillStyle = this.theme.water;
+      ctx.globalAlpha = 0.72;
+      ctx.beginPath();
+      ctx.ellipse(2, -16, 56, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Curving frothy whitewater meniscus wrapping chest, shoulder & flanks at y = -28
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 3.0;
+      ctx.globalAlpha = 0.94;
+      ctx.beginPath();
+      ctx.moveTo(-48, -28 + Math.sin(p) * 2.4);
+      ctx.quadraticCurveTo(4, -36 + Math.cos(p * 0.6) * 2, 48, -28 - Math.sin(p) * 2.4);
+      ctx.stroke();
+      // Equine bow-wave crest splashes ahead of chest
+      ctx.fillStyle = '#ffffff';
+      for (let sp = 0; sp < 4; sp++) {
+        const spPhase = Math.sin(p * 1.4 + sp * 1.7);
+        if (spPhase < 0) continue;
+        ctx.globalAlpha = spPhase * 0.82;
+        ctx.beginPath();
+        ctx.arc(43 + sp * 5, -29 - spPhase * 8, 2.7 + (sp & 1), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
   private drawIchigo(ctx: CanvasRenderingContext2D) {
-    // Dynamic flowing scarf / ribbon drawn in world coordinates behind Ichigo!
+    // Dynamic flowing scarf / Zangetsu bandage ribbon drawn in world coordinates behind Ichigo!
     if (this.scarfNodes.length >= 2) {
       ctx.save();
-      ctx.strokeStyle = this.bankaiActive ? '#ef4444' : this.counterBuff ? '#fde047' : '#f8fafc';
-      ctx.lineWidth = 7;
+      ctx.strokeStyle = this.bankaiActive ? '#dc2626' : this.counterBuff ? '#fde047' : '#f8fafc';
+      ctx.lineWidth = 6.5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -3228,137 +7621,444 @@ export class Bleach25DEngine {
       ctx.restore();
     }
 
+    if (this.isMounted) {
+      this.drawHorse25D(ctx, this.px, this.py, this.pz, this.horseFacing, Math.hypot(this.pvx, this.pvy) > 40);
+    }
+
     ctx.save();
     ctx.translate(this.px, this.py);
 
-    // Shrinking ground shadow for crisp 2.5D jump height readability
+    // Shrinking ground shadow (or animated surface water ripples when swimming!)
     const shScale = Math.max(0.35, 1 - this.pz / 180);
-    ctx.fillStyle = 'rgba(0,0,0,0.34)';
-    ctx.beginPath();
-    ctx.ellipse(0, 4, 26 * shScale, 10 * shScale, 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (this.isSwimming) {
+      for (let r = 0; r < 2; r++) {
+        const rp = (this.elapsed * 0.85 + r * 0.5) % 1;
+        ctx.strokeStyle = r === 0 ? '#e0f2fe' : this.theme.waterGlow;
+        ctx.globalAlpha = (1 - rp) * 0.72;
+        ctx.lineWidth = 2.6 - rp * 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 22 + rp * 26, 9 + rp * 11, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else if (!this.isMounted) {
+      ctx.fillStyle = 'rgba(0,0,0,0.36)';
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 28 * shScale, 11 * shScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Bankai / Counter / Soul Fever aura ring at feet
     if (this.bankaiActive || this.dangerAlert || this.counterBuff || this.comboCount >= 10) {
       ctx.strokeStyle = this.bankaiActive ? '#ef4444' : this.counterBuff ? '#fde047' : this.comboCount >= 10 ? '#facc15' : '#fbbf24';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.ellipse(0, 2, 36 + Math.sin(this.elapsed * 9) * 4, 14, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 2, (this.isMounted ? 50 : 38) + Math.sin(this.elapsed * 9) * 4, this.isMounted ? 19 : 15, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    ctx.translate(0, -this.pz);
+    const swimMoving = this.isSwimming && Math.hypot(this.pvx, this.pvy) > 35;
+    const waveSurfBob = this.isInWaterNow ? Math.sin(this.px * 0.02 - this.elapsed * 2.8) * 3.2 : 0;
+    const mountSink = this.isMounted && this.isInWaterNow ? -27 : 0;
+    const mountLift = this.isMounted
+      ? 28 + mountSink + (this.isInWaterNow ? waveSurfBob + Math.sin(this.swimPhase) * 3.2 : Math.hypot(this.pvx, this.pvy) > 40 ? Math.abs(Math.sin(this.horseGait)) * (this.isGalloping ? 6 : 3) : 0)
+      : 0;
+    const swimLift = this.isSwimming ? -24 + waveSurfBob + Math.sin(this.swimPhase) * 3.2 : 0;
+    ctx.translate(0, -this.pz - mountLift - swimLift);
     const sx = 1 + this.squash * 0.25;
     const sy = 1 - this.squash * 0.22;
     ctx.scale(this.facing * sx, sy);
+    if (this.isSwimming) {
+      ctx.rotate(swimMoving ? 0.38 : 0.14);
+    }
 
-    const stride = this.grounded && Math.hypot(this.pvx, this.pvy) > 35 ? Math.sin(this.walkPhase) * 9.5 : 0;
+    // Far-side swimming arm (alternating opposite stroke behind torso!)
+    if (this.isSwimming) {
+      const farReach = Math.sin(this.swimPhase + Math.PI) * (swimMoving ? 15 : 6);
+      const farDip = Math.cos(this.swimPhase + Math.PI) * (swimMoving ? 8 : 3.5);
+      ctx.strokeStyle = this.bankaiActive ? '#050507' : '#0f1624';
+      ctx.lineWidth = 6.0;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(8, -51);
+      ctx.quadraticCurveTo(18 + farReach * 0.5, -52 + farDip, 26 + farReach, -42 + farDip * 0.85);
+      ctx.stroke();
+      ctx.fillStyle = '#d9ac8a';
+      ctx.beginPath();
+      ctx.arc(26 + farReach, -42 + farDip * 0.85, 3.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Legs / Hakama with subtle cel highlight
-    ctx.fillStyle = '#0f172a';
+    const stride = !this.isMounted && !this.isSwimming && this.grounded && Math.hypot(this.pvx, this.pvy) > 35 ? Math.sin(this.walkPhase) * 10 : 0;
+
+    // White Tabi Socks & Woven Straw Waraji Sandals (submerged softly when swimming or riding through water!)
+    const riderSubmergedLegs = this.isSwimming || (this.isMounted && this.isInWaterNow);
+    ctx.save();
+    if (riderSubmergedLegs) {
+      ctx.globalAlpha = this.isSwimming ? 0.26 : 0.42;
+      if (this.isMounted) {
+        // Clip rider boots slightly below horse's chest waterline when riding through water
+        ctx.beginPath();
+        ctx.rect(-70, -80, 140, 74);
+        ctx.clip();
+      }
+    }
+    for (const [legOff, sDir] of [[-10, 0.45], [5, -0.45]] as const) {
+      const flutter = this.isSwimming ? Math.sin(this.swimPhase * 2.2 + (sDir > 0 ? 0 : Math.PI)) * (swimMoving ? 11 : 5) : 0;
+      const lx = legOff + stride * sDir + (this.isSwimming ? -flutter * 0.45 : 0);
+      const lyKick = this.isSwimming ? flutter * 0.45 : 0;
+      // Wide pleated black hakama trouser leg
+      ctx.fillStyle = this.bankaiActive ? '#09090b' : '#0f141e';
+      ctx.strokeStyle = '#020617';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(lx - 4, -32);
+      ctx.lineTo(lx + 11, -32);
+      ctx.lineTo(lx + 13, -7 + lyKick);
+      ctx.lineTo(lx - 7, -7 + lyKick);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Subtle hakama pleat highlight line
+      ctx.strokeStyle = '#273248';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(lx + 3, -30);
+      ctx.lineTo(lx + 3, -9 + lyKick);
+      ctx.stroke();
+      // White tabi ankle/foot
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(lx - 2, -7 + lyKick, 10, 5.5);
+      // Straw waraji sole + crimson strap
+      ctx.fillStyle = '#c7aa77';
+      ctx.fillRect(lx - 3, -2 + lyKick, 13, 3.2);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(lx + 2, -5.5 + lyKick, 4.5, 3);
+    }
+    ctx.restore();
+
+    // Tailored Shihakusho Kosode Upper Robe
+    ctx.fillStyle = this.bankaiActive ? '#09090b' : '#111622';
     ctx.strokeStyle = '#020617';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.roundRect(-14 + stride * 0.42, -28, 12, 28, 4);
-    ctx.roundRect(2 - stride * 0.42, -28, 12, 28, 4);
-    ctx.fill();
-    ctx.stroke();
-
-    // Flowing Shihakusho / Bankai coat tails
-    ctx.fillStyle = this.bankaiActive ? '#09090b' : '#111827';
-    ctx.beginPath();
-    ctx.roundRect(-16, -56, 32, 35, 6);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = this.bankaiActive ? '#ef4444' : '#f8fafc';
-    ctx.fillRect(-16, -36, 32, 5);
-    ctx.fillRect(-3.5, -55, 7, 19);
-
-    // Head & spiky orange Ichigo hair with anime sheen
-    ctx.fillStyle = '#fde68a';
-    ctx.beginPath();
-    ctx.arc(0, -68, 13, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Focused glowing eyes pointing toward threat/objective!
-    ctx.fillStyle = this.bankaiActive ? '#ef4444' : this.counterBuff ? '#f59e0b' : '#0f172a';
-    ctx.fillRect(4, -70, 4, 2.8);
-    ctx.fillStyle = '#f97316';
-    ctx.beginPath();
-    ctx.moveTo(-15, -70);
-    ctx.lineTo(-10, -88);
-    ctx.lineTo(-2, -80);
-    ctx.lineTo(4, -90);
-    ctx.lineTo(10, -79);
-    ctx.lineTo(17, -74);
-    ctx.lineTo(12, -66);
-    ctx.lineTo(-12, -68);
+    ctx.moveTo(-17, -58);
+    ctx.lineTo(17, -58);
+    ctx.lineTo(14, -32);
+    ctx.lineTo(-14, -32);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Glossy hair highlight arc
-    ctx.strokeStyle = '#fdba74';
-    ctx.lineWidth = 2;
+
+    // Flared kimono sleeve & white cuff
+    ctx.fillStyle = this.bankaiActive ? '#09090b' : '#182030';
     ctx.beginPath();
-    ctx.moveTo(-6, -80);
-    ctx.lineTo(4, -84);
+    ctx.moveTo(-16, -56);
+    ctx.lineTo(-24, -38);
+    ctx.lineTo(-12, -37);
+    ctx.lineTo(-8, -50);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-19, -40, 6, 4);
+
+    // Crisp White Inner Shitagi V-Collar
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(-7, -58);
+    ctx.lineTo(0, -45);
+    ctx.lineTo(7, -58);
+    ctx.lineTo(10, -58);
+    ctx.lineTo(0, -41);
+    ctx.lineTo(-10, -58);
+    ctx.closePath();
+    ctx.fill();
+
+    // Wide White Obi Waist Sash + Hanging Cloth Tails
+    ctx.fillStyle = this.bankaiActive ? '#dc2626' : '#f4f6f8';
+    ctx.fillRect(-15, -36, 30, 6.5);
+    ctx.fillRect(-3, -30, 5.5, 11);
+
+    // Iconic Diagonal Crimson Substitute-Shinigami Chest Strap + Silver Clasp!
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 5.2;
+    ctx.beginPath();
+    ctx.moveTo(-13, -58);
+    ctx.lineTo(12, -34);
+    ctx.stroke();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(-1, -46, 3.6, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
 
-    // Giant Zangetsu held in hand with hilt wraps & metallic edge sheen!
+    // Neck & Sharp Anime Jawline Head
+    ctx.fillStyle = '#f2c9a8';
+    ctx.fillRect(-4.5, -62, 9, 6);
+    ctx.strokeStyle = '#020617';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(-10, -76);
+    ctx.quadraticCurveTo(0, -83, 11, -76);
+    ctx.lineTo(12, -65);
+    ctx.quadraticCurveTo(7, -57, 1, -56); // sharp anime chin
+    ctx.quadraticCurveTo(-8, -58, -11, -67);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Fierce Determined Amber-Brown Eye (white sclera + dark lash + amber iris + sharp brow!)
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(2, -70, 7, 3.6);
+    ctx.fillStyle = this.bankaiActive ? '#ef4444' : this.counterBuff ? '#f59e0b' : '#b45309';
+    ctx.fillRect(5, -69.8, 3.2, 3.2);
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(6, -69.2, 1.4, 2);
+    ctx.fillRect(1.5, -70.8, 8, 1.3);
+    ctx.strokeStyle = '#9a3412';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(1.5, -73);
+    ctx.lineTo(9.5, -71.2);
+    ctx.stroke();
+
+    // Unmistakable Blazing Orange Layered Spiky Ichigo Hair with Sweeping Bangs!
+    const hGrad = ctx.createLinearGradient(-12, -94, 14, -66);
+    hGrad.addColorStop(0, '#fb923c');
+    hGrad.addColorStop(0.55, '#f97316');
+    hGrad.addColorStop(1, '#c2410c');
+    ctx.fillStyle = hGrad;
+    ctx.strokeStyle = '#7c2d12';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-14, -66);
+    ctx.lineTo(-20, -76);
+    ctx.lineTo(-13, -78);
+    ctx.lineTo(-16, -90);
+    ctx.lineTo(-6, -84);
+    ctx.lineTo(-3, -95);
+    ctx.lineTo(5, -84);
+    ctx.lineTo(13, -92);
+    ctx.lineTo(14, -80);
+    ctx.lineTo(22, -75);
+    ctx.lineTo(13, -69);
+    // Signature asymmetrical sweeping bangs across forehead & beside eye
+    ctx.lineTo(11, -63);
+    ctx.lineTo(6, -71);
+    ctx.lineTo(1, -64);
+    ctx.lineTo(-2, -71);
+    ctx.lineTo(-9, -62);
+    ctx.lineTo(-10, -70);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Bright orange-gold anime sheen highlight arcs
+    ctx.strokeStyle = '#fed7aa';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-8, -83);
+    ctx.lineTo(1, -88);
+    ctx.moveTo(6, -82);
+    ctx.lineTo(12, -86);
+    ctx.stroke();
+
+    // ICONIC ZANGETSU / SELECTED WEAPON HELD IN HAND!
     ctx.save();
-    ctx.translate(6, -44);
+    ctx.translate(7, -45);
     const swordAngle =
       this.attackTimer > 0
         ? (this.attackCombo === 1 ? -1.4 : -2.2) + (1 - this.attackTimer / this.attackDur) * 3.9
         : -0.95 + Math.sin(this.elapsed * 3) * 0.05;
     ctx.rotate(swordAngle);
-    if (this.bankaiActive) {
-      // Tensa Zangetsu sleek black katana with blazing crimson aura & chain!
-      ctx.shadowColor = '#ef4444';
-      ctx.shadowBlur = 12;
+    if (this.bankaiActive || this.weaponIndex === 1) {
+      // Tensa Zangetsu / Twin Tensa crimson-edged sleek katana!
+      ctx.shadowColor = this.weaponIndex === 1 ? '#f43f5e' : '#ef4444';
+      ctx.shadowBlur = 14;
       ctx.fillStyle = '#09090b';
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 2.6;
-      ctx.fillRect(0, -4, 82, 8);
-      ctx.strokeRect(0, -4, 82, 8);
+      ctx.strokeStyle = this.weaponIndex === 1 ? '#f43f5e' : '#ef4444';
+      ctx.lineWidth = 2.4;
+      ctx.fillRect(4, -3.5, 86, 7);
+      ctx.strokeRect(4, -3.5, 86, 7);
+      if (this.weaponIndex === 1) {
+        ctx.fillRect(6, -12, 68, 5);
+        ctx.strokeRect(6, -12, 68, 5);
+      }
       ctx.shadowBlur = 0;
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(-10, -3, 12, 6);
-    } else {
-      // Classic Giant Cleaver Zangetsu with silver bevel!
-      ctx.fillStyle = '#0f172a';
-      ctx.strokeStyle = '#e2e8f0';
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(-14, -3, 18, 6);
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(2, -9, 4, 18);
+    } else if (this.weaponIndex === 2) {
+      // Senbonzakura blossom-pink noble katana!
+      ctx.shadowColor = '#f472b6';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = '#fbcfe8';
+      ctx.strokeStyle = '#db2777';
+      ctx.lineWidth = 2;
+      ctx.fillRect(4, -3, 88, 6);
+      ctx.strokeRect(4, -3, 88, 6);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ec4899';
+      ctx.fillRect(-14, -3, 18, 6);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(2, -8, 4, 16);
+    } else if (this.weaponIndex === 3) {
+      // Hyorinmaru crystalline ice blade!
+      ctx.shadowColor = '#22d3ee';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#cffafe';
+      ctx.strokeStyle = '#06b6d4';
       ctx.lineWidth = 2.2;
+      ctx.fillRect(4, -3.5, 92, 7);
+      ctx.strokeRect(4, -3.5, 92, 7);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(-14, -3, 18, 6);
+      ctx.fillStyle = '#67e8f9';
+      ctx.fillRect(2, -9, 4, 18);
+    } else {
+      // Classic Giant Shikai Zangetsu Butcher-Knife Cleaver!
+      ctx.fillStyle = '#111827';
+      ctx.strokeStyle = '#f1f5f9';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(0, -8);
-      ctx.lineTo(68, -13);
-      ctx.lineTo(82, 0);
-      ctx.lineTo(64, 7);
-      ctx.lineTo(0, 5);
+      ctx.moveTo(0, -10);
+      ctx.lineTo(72, -16);
+      ctx.quadraticCurveTo(86, -4, 90, 2);
+      ctx.lineTo(70, 9);
+      ctx.lineTo(0, 6);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillRect(6, -10, 58, 3);
+      const bGrad = ctx.createLinearGradient(0, -12, 86, -2);
+      bGrad.addColorStop(0, '#94a3b8');
+      bGrad.addColorStop(0.5, '#f8fafc');
+      bGrad.addColorStop(1, '#e2e8f0');
+      ctx.fillStyle = bGrad;
+      ctx.beginPath();
+      ctx.moveTo(2, -10);
+      ctx.lineTo(72, -15);
+      ctx.lineTo(88, 1);
+      ctx.lineTo(66, -3);
+      ctx.lineTo(2, -4);
+      ctx.closePath();
+      ctx.fill();
       ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(-10, -4, 12, 8);
+      ctx.fillRect(-18, -4.5, 20, 9);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.4;
+      for (let bx = -14; bx <= -2; bx += 4) {
+        ctx.beginPath();
+        ctx.moveTo(bx, -4.5);
+        ctx.lineTo(bx + 2, 4.5);
+        ctx.stroke();
+      }
     }
     ctx.restore();
 
     // Dual-layered glowing crescent slash ribbon during melee attack!
     if (this.attackTimer > 0) {
       const prog = 1 - this.attackTimer / this.attackDur;
-      ctx.strokeStyle = this.bankaiActive ? '#ef4444' : this.counterBuff ? '#fde047' : '#38bdf8';
+      const wep = WEAPONS_25D[this.weaponIndex];
+      ctx.strokeStyle = this.bankaiActive ? '#ef4444' : this.counterBuff ? '#fde047' : wep.color;
       ctx.lineWidth = 14 * (1 - prog * 0.5);
       ctx.globalAlpha = 1 - prog;
       ctx.beginPath();
-      ctx.arc(8, -42, this.bankaiActive ? 102 : 86, -1.28, 1.35);
+      ctx.arc(8, -42, this.bankaiActive ? 102 : 86 + wep.rangeBonus * 0.4, -1.28, 1.35);
       ctx.stroke();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 4 * (1 - prog * 0.5);
       ctx.beginPath();
-      ctx.arc(8, -42, this.bankaiActive ? 96 : 80, -1.0, 1.15);
+      ctx.arc(8, -42, this.bankaiActive ? 96 : 80 + wep.rangeBonus * 0.4, -1.0, 1.15);
       ctx.stroke();
+    }
+
+    // Animated near-side freestyle swimming arm + stroke water-entry splashes + submerged waterline meniscus!
+    if (this.isSwimming) {
+      const armReach = Math.sin(this.swimPhase) * (swimMoving ? 16 : 6.5);
+      const armDip = Math.cos(this.swimPhase) * (swimMoving ? 8.5 : 3.5);
+      ctx.strokeStyle = this.bankaiActive ? '#09090b' : '#182030';
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(4, -50);
+      ctx.quadraticCurveTo(16 + armReach * 0.5, -50 + armDip, 25 + armReach, -40 + armDip * 0.85);
+      ctx.stroke();
+      ctx.fillStyle = '#f2c9a8';
+      ctx.beginPath();
+      ctx.arc(25 + armReach, -40 + armDip * 0.85, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dynamic water-entry droplet spray synced to swim strokes
+      if (swimMoving) {
+        const entryPulse = Math.max(0, Math.sin(this.swimPhase * 2));
+        ctx.fillStyle = '#e0f2fe';
+        for (let ds = 0; ds < 3; ds++) {
+          ctx.globalAlpha = entryPulse * 0.8;
+          ctx.beginPath();
+          ctx.arc(20 + armReach * 0.7 + ds * 4, -34 - entryPulse * (6 + ds * 2), 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Translucent waterline across lower torso/waist + frothy bow meniscus
+      ctx.save();
+      ctx.rotate(swimMoving ? -0.38 : -0.14);
+      ctx.fillStyle = this.theme.water;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.ellipse(0, -17, 31, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 2.6;
+      ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      ctx.moveTo(-28, -24 + Math.sin(this.swimPhase) * 2.1);
+      ctx.quadraticCurveTo(0, -31, 28, -24 - Math.sin(this.swimPhase) * 2.1);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Wet glossy sheen + clinging/dripping water droplets when soaked or freshly out of water!
+    if (this.wetness > 0.05) {
+      const wAlpha = Math.min(0.85, this.wetness);
+      // Damp specular water highlights on hair spikes, shoulders & hakama
+      ctx.save();
+      ctx.strokeStyle = '#bae6fd';
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = wAlpha * 0.58;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-11, -55);
+      ctx.lineTo(-14, -42);
+      ctx.moveTo(9, -56);
+      ctx.lineTo(12, -43);
+      ctx.moveTo(-6, -86);
+      ctx.lineTo(3, -89);
+      ctx.stroke();
+
+      // Clinging water drops sliding down sleeves, robes & spiky hair
+      ctx.fillStyle = '#e0f2fe';
+      const dripSlots: [number, number, number][] = [
+        [-17, -38, 0.0],
+        [11, -33, 0.35],
+        [-5, -9, 0.68],
+        [8, -11, 0.18],
+        [-13, -72, 0.52],
+        [14, -71, 0.84],
+      ];
+      for (const [dx, dy, phaseOff] of dripSlots) {
+        const dropT = (this.elapsed * 1.9 + phaseOff) % 1;
+        const dropY = dy + dropT * 14;
+        ctx.globalAlpha = wAlpha * (1 - dropT * 0.7);
+        ctx.beginPath();
+        ctx.ellipse(dx, dropY, 1.6, 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     ctx.restore();
@@ -3370,15 +8070,26 @@ export class Bleach25DEngine {
     const bossNear = boss && Math.hypot(boss.x - this.px, boss.y - this.py) < 1100;
 
     let promptText: string | null = null;
-    if (this.phase === 'PLAYING') {
+    if (this.phase === 'PLAYING' && !this.activeDialogue) {
+      if (!this.isMounted && Math.hypot(this.horseX - this.px, this.horseY - this.py) < 120) {
+        promptText = 'Press B — Mount Warhorse (Hold Shift to Gallop)';
+      }
+      for (const inf of this.informants) {
+        if (Math.hypot(inf.x - this.px, inf.y - this.py) < 150) {
+          promptText = `Press F / RB — Talk to ${inf.name} (${inf.title})`;
+          break;
+        }
+      }
       const allFreed = rescuedCount === this.friends.length;
-      if (allFreed && Math.hypot(this.px - this.portalX, this.py - this.portalY) < 170) {
+      if (!promptText && allFreed && Math.hypot(this.px - this.portalX, this.py - this.portalY) < 170) {
         promptText = 'Press F / RB — Enter Senkaimon Portal (Next World!)';
       }
-      for (const p of this.pillars) {
-        if (!p.lit && Math.hypot(p.x - this.px, p.y - this.py) < 135) {
-          promptText = 'Press F / RB — Ignite Rune Seal Pillar';
-          break;
+      if (!promptText) {
+        for (const p of this.pillars) {
+          if (!p.lit && Math.hypot(p.x - this.px, p.y - this.py) < 135) {
+            promptText = 'Press F / RB — Ignite Rune Seal Pillar';
+            break;
+          }
         }
       }
       if (!promptText) {
@@ -3403,6 +8114,66 @@ export class Bleach25DEngine {
       }))
       .sort((a, b) => a.distance - b.distance)[0] ?? null;
 
+    // Subtle proximity cue for essential non-skippable 2.5D world-completion objectives
+    let keyCueText: string | null = null;
+    let keyCueIntensity = 0;
+    let keyCueKind: 'seal' | 'prisoner' | 'informant' | 'boss' | 'portal' | null = null;
+    let bestCueDist = Infinity;
+    const considerCue = (
+      tx: number,
+      ty: number,
+      maxR: number,
+      kind: 'seal' | 'prisoner' | 'informant' | 'boss' | 'portal',
+      text: string,
+    ) => {
+      const d = Math.hypot(tx - this.px, ty - this.py);
+      if (d > maxR || d >= bestCueDist) return;
+      bestCueDist = d;
+      keyCueKind = kind;
+      keyCueText = text;
+      keyCueIntensity = Math.max(0.18, Math.min(1, 1 - d / maxR));
+    };
+    if (this.phase === 'PLAYING' && !this.activeDialogue) {
+      for (const p of this.pillars) {
+        if (!p.lit && p.friendId) {
+          considerCue(p.x, p.y, 640, 'seal', 'Essential seal nearby · Break to free ally');
+        }
+      }
+      for (const f of this.friends) {
+        if (!f.rescued) {
+          const locked = this.pillars.some((p) => p.friendId === f.spec.id && !p.lit);
+          considerCue(
+            f.spec.x,
+            f.spec.y,
+            720,
+            'prisoner',
+            locked
+              ? 'Sealed ally · Linked runes must be broken'
+              : 'Essential ally · Rescue required to proceed',
+          );
+        }
+      }
+      for (const inf of this.informants) {
+        if (!inf.talked) {
+          considerCue(inf.x, inf.y, 560, 'informant', 'Key lead nearby · Speak to proceed');
+        }
+      }
+      if (bossNear && boss) {
+        considerCue(boss.x, boss.y, 920, 'boss', 'Realm guardian · Must be defeated to advance');
+      }
+      if (rescuedCount === this.friends.length) {
+        considerCue(this.portalX, this.portalY, 700, 'portal', 'World gate unsealed · Enter to complete realm');
+      }
+    }
+
+    const storyStatus = this.getCurrentStoryStatus();
+    const storyComp = formatCompass25D(this.px, this.py, storyStatus.targetX, storyStatus.targetY);
+
+    const wep = WEAPONS_25D[this.weaponIndex];
+    const visibleTreasures = this.treasures
+      .filter((t) => !t.opened && (this.treasuresRevealed || Math.hypot(t.x - this.px, t.y - this.py) < 2800))
+      .map((t) => ({ x: t.x, y: t.y, color: '#facc15', kind: 'chest' as const }));
+
     const minimapItems: B25HudSnapshot['minimapItems'] = [
       { x: this.portalX, y: this.portalY, color: rescuedCount === this.friends.length ? '#c084fc' : '#94a3b8', kind: 'portal' },
       ...this.friends.map((f) => ({
@@ -3422,6 +8193,21 @@ export class Bleach25DEngine {
         kind: (h.kind === 'boss' ? 'boss' : 'hollow') as 'boss' | 'hollow',
       })),
       ...this.orbs.filter((o) => !o.collected).slice(0, 26).map((o) => ({ x: o.x, y: o.y, color: '#7dd3fc', kind: 'orb' as const })),
+      ...visibleTreasures,
+      ...this.informants.map((inf) => ({
+        x: inf.x,
+        y: inf.y,
+        color: inf.talked ? '#94a3b8' : '#fbbf24',
+        kind: 'informant' as const,
+        label: '?',
+      })),
+      {
+        x: storyStatus.targetX,
+        y: storyStatus.targetY,
+        color: '#fde047',
+        kind: 'waypoint' as const,
+        label: '★',
+      },
     ];
 
     this.onHud({
@@ -3458,9 +8244,15 @@ export class Bleach25DEngine {
       lockTargetLabel: this.lockLabel,
       dangerAlert: this.dangerAlert,
       promptText,
+      keyCueText,
+      keyCueIntensity,
+      keyCueKind,
       toastText: this.toastText,
       toastSub: this.toastSub,
       isGliding: this.isGliding,
+      isMounted: this.isMounted,
+      isGalloping: this.isGalloping,
+      horseStamina: Math.round(this.horseStamina),
       gamepadConnected: this.gamepadConnected,
       gamepadName: this.gamepadName,
       showIdleHint: this.phase === 'PLAYING' && this.idleSec >= 3.8,
@@ -3471,9 +8263,41 @@ export class Bleach25DEngine {
       speedFlash: this.speedFlash,
       playerX: this.px,
       playerY: this.py,
+      playerHeading: this.radarHeading,
+      playerTrail: this.playerTrail.slice(),
+      horseX: this.horseX,
+      horseY: this.horseY,
       nearestFriend: nearest,
       portalReady: rescuedCount === this.friends.length,
+      weaponIndex: this.weaponIndex,
+      weaponName: wep.name,
+      weaponLevel: this.weaponLevel,
+      weaponColor: wep.color,
+      treasuresFound: this.treasuresFound,
+      totalTreasures: this.treasures.length,
+      mapRevealed: this.treasuresRevealed,
+      mapPonds: this.ponds,
+      mapRiverPoints: this.grandRiver
+        ? Array.from({ length: 37 }, (_, i) => {
+            const rx = -HALF_W + (i / 36) * (HALF_W * 2);
+            return { x: Math.round(rx), y: Math.round(this.grandRiverYAt(rx)) };
+          })
+        : [],
+      mapRiverHalfWidth: this.grandRiver?.halfWidth ?? 245,
+      mapRiverName: this.grandRiver?.name ?? 'Grand Karakura River',
+      mapHouses: [
+        ...this.houses.map((hs) => ({ x: hs.x, y: hs.y, kind: hs.kind })),
+        ...this.mazeCenters.map(([mx, my]) => ({ x: mx, y: my, kind: 'teahouse' as const })),
+      ],
       minimapItems,
+      chapterNumber: storyStatus.chapterNumber,
+      chapterTitle: storyStatus.chapterTitle,
+      storyObjective: storyStatus.storyObjective,
+      storyDirectionHint: storyComp.label,
+      storyTargetX: storyStatus.targetX,
+      storyTargetY: storyStatus.targetY,
+      storyRoutePoints: storyStatus.routePoints,
+      activeDialogue: this.activeDialogue,
     });
   }
 
@@ -3483,6 +8307,14 @@ export class Bleach25DEngine {
     window.removeEventListener('keydown', this._kd);
     window.removeEventListener('keyup', this._ku);
     window.removeEventListener('blur', this._blur);
+    this.canvas.removeEventListener('pointerdown', this._pd);
+    window.removeEventListener('pointermove', this._pm);
+    window.removeEventListener('pointerup', this._pu);
+    window.removeEventListener('pointercancel', this._pu);
+    this.canvas.removeEventListener('pointerleave', this._pl);
+    this.canvas.removeEventListener('wheel', this._wh);
+    this.canvas.removeEventListener('dblclick', this._dc);
+    this.canvas.removeEventListener('contextmenu', this._cm);
     this._ro?.disconnect();
     bleachAudio.stopMusic();
   }
